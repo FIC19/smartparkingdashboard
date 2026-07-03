@@ -64,7 +64,7 @@ export function useLotWebSocket(lotId: string, handlers: HandlerMap) {
       console.error('[WS] Error', err);
       ws.close();
     };
-  }, [lotId]);
+  }, [connect]);
 
   useEffect(() => {
     isMounted.current = true;

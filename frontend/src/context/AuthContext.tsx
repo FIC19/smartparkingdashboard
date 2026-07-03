@@ -20,8 +20,23 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function readTokens(): AuthTokens | null {
+  const raw = localStorage.getItem('tokens');
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthTokens;
+  } catch {
+    localStorage.removeItem('tokens');
+    return null;
+  }
+}
+
+function storeTokens(tokens: AuthTokens) {
+  localStorage.setItem('tokens', JSON.stringify(tokens));
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user,      setUser]      = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   // Restore session on mount
