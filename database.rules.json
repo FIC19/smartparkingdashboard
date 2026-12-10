@@ -1,0 +1,131 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "staff": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin')) && $uid !== auth.uid",
+        ".validate": "!newData.exists() || (newData.child('role').isString() && newData.child('active').isBoolean())"
+      }
+    },
+    "device_accounts": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+        ".validate": "!newData.exists() || newData.isString()"
+      }
+    },
+    "devices": {
+      ".read": "(auth != null && root.child('staff').child(auth.uid).child('active').val() === true)",
+      "$deviceId": {
+        ".read": "(auth != null && root.child('device_accounts').child(auth.uid).val() === $deviceId)",
+        ".write": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin')) && !newData.exists()",
+        "info": {
+          ".write": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))"
+        },
+        "status": {
+          ".write": "(auth != null && root.child('device_accounts').child(auth.uid).val() === $deviceId)"
+        },
+        "sensors": {
+          ".write": "(auth != null && root.child('device_accounts').child(auth.uid).val() === $deviceId)"
+        },
+        "events": {
+          ".indexOn": [
+            "ts"
+          ],
+          ".write": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin')) && !newData.exists()",
+          "$eventId": {
+            ".write": "(auth != null && root.child('device_accounts').child(auth.uid).val() === $deviceId) && !data.exists() && newData.exists()"
+          }
+        },
+        "commands": {
+          "$cmdId": {
+            ".write": "(!newData.exists() && ((auth != null && root.child('device_accounts').child(auth.uid).val() === $deviceId) || ((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin')) || (((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin' || root.child('staff').child(auth.uid).child('role').val() === 'attendant' || root.child('staff').child(auth.uid).child('role').val() === 'entrance_attendant' || root.child('staff').child(auth.uid).child('role').val() === 'exit_attendant')) && data.child('issued_by').val() === auth.uid))) || (!data.exists() && newData.exists() && (((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin')) || (((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'entrance_attendant')) && (newData.child('command').val() === 'open_entrance_gate' || newData.child('command').val() === 'lcd_message')) || (((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'exit_attendant')) && (newData.child('command').val() === 'open_exit_gate' || newData.child('command').val() === 'lcd_message'))))",
+            ".validate": "!newData.exists() || (newData.child('command').isString() && newData.child('command').val().matches(/^(open_entrance_gate|open_exit_gate|lcd_message|play_audio|emergency_open_all)$/) && newData.child('issued_by').val() === auth.uid && newData.child('created_at').val() === now && newData.child('expires_at').isNumber() && newData.child('expires_at').val() > now && newData.child('expires_at').val() <= now + 120000)"
+          }
+        },
+        "acks": {
+          ".write": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin')) && !newData.exists()",
+          "$cmdId": {
+            ".write": "(auth != null && root.child('device_accounts').child(auth.uid).val() === $deviceId)",
+            ".validate": "newData.child('result').val().matches(/^(done|expired|rejected)$/)"
+          }
+        }
+      }
+    },
+    "lots": {
+      "$lotId": {
+        "feed": {
+          ".read": "(auth != null && root.child('staff').child(auth.uid).child('active').val() === true)",
+          ".indexOn": [
+            "ts"
+          ],
+          "$eventId": {
+            ".write": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin' || root.child('staff').child(auth.uid).child('role').val() === 'attendant' || root.child('staff').child(auth.uid).child('role').val() === 'entrance_attendant' || root.child('staff').child(auth.uid).child('role').val() === 'exit_attendant')) && !data.exists() && newData.exists()",
+            ".validate": "newData.child('type').isString() && newData.child('ts').val() === now"
+          }
+        },
+        ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))"
+      }
+    },
+    "users": {
+      ".read": false,
+      ".write": false
+    },
+    "tickets": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "iot": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "audit_logs": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "sensor_states": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "exits": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "manual_entries": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "print_logs": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "slots": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "service_exits": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "entrances": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "commands": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "pricing": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    },
+    "events": {
+      ".read": "((auth != null && root.child('staff').child(auth.uid).child('active').val() === true) && (root.child('staff').child(auth.uid).child('role').val() === 'admin'))",
+      ".write": false
+    }
+  }
+}

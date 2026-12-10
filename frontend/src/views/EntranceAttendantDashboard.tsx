@@ -19,6 +19,7 @@ import React, {
 } from 'react';
 import {
   lotsAPI, slotsAPI, entrancesAPI, ticketsAPI, assignmentsAPI,
+  openGateWithFeedback,
 } from '../api/client';
 import EntranceDisplayScreen from './EntranceDisplayScreen';
 import { useLotWebSocket } from '../hooks/useWebSocket';
@@ -597,10 +598,8 @@ function GateControlPanel({
     if (!selectedGate) { showToast('⚠ Select a gate first.'); return; }
     setOpening(true);
     try {
-      await entrancesAPI.openGate(selectedGate);
-      showToast('🔓 Gate opened successfully!');
-    } catch {
-      showToast('❌ Gate command failed. Check connection.');
+      const g = await openGateWithFeedback('entrance', selectedGate, true);
+      showToast(g.message);
     } finally { setOpening(false); }
   };
 
@@ -619,8 +618,8 @@ function GateControlPanel({
       showToast(`📋 Vehicle logged (no charge). Ticket #${res.data.ticket_number}`);
       setLogPlate(''); setReason('');
       // Open gate
-      await entrancesAPI.openGate(selectedGate);
-      showToast('🔓 Gate opened.');
+      const g = await openGateWithFeedback('entrance', selectedGate);
+      showToast(g.message);
     } catch {
       showToast('❌ Log failed.');
     } finally { setLogging(false); }
@@ -915,11 +914,12 @@ function EntranceDetectedPopup({
       setIssuedTicket(ticket);
       onIssued(ticket);
       printTicketReceipt(ticket, lot);
-      showToast(`✅ Ticket #${ticket.ticket_number} issued — gate opening`);
+      showToast(`✅ Ticket #${ticket.ticket_number} issued`);
       // Auto-open gate after 1s
       if (entrances.length) {
         setTimeout(async () => {
-          try { await entrancesAPI.openGate(entranceId); } catch {}
+          const g = await openGateWithFeedback('entrance', entranceId);
+          showToast(g.message);
         }, 1000);
       }
     } catch (err: any) {

@@ -14,6 +14,9 @@ interface AuthContextValue {
   hasRole:         (...roles: UserRole[]) => boolean;
 }
 
+/** Sign-in succeeded but the account may not use the app (shown verbatim on the login screen). */
+export class AccountError extends Error {}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -25,13 +28,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (firebaseUser) {
         try {
           const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
-          if (snap.exists()) {
-            setUser({ id: snap.id, ...snap.data() } as User);
+          const profile = snap.exists() ? ({ id: snap.id, ...snap.data() } as User) : null;
+          if (profile && profile.is_active !== false) {
+            setUser(profile);
           } else {
             setUser(null);
+            signOut(auth);   // no profile / deactivated — don't leave a half-signed-in session
           }
         } catch {
+          // Security rules refuse inactive or unknown accounts
           setUser(null);
+          signOut(auth);
         }
       } else {
         setUser(null);
@@ -42,25 +49,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    const email = `${username.trim()}@iuiupark.app`;
+    const email = `${username.trim()}@iuiupark.app`.toLowerCase();
     const cred  = await signInWithEmailAndPassword(auth, email, password);
-    const snap  = await getDoc(doc(db, 'users', cred.user.uid));
-    if (!snap.exists()) throw new Error('User profile not found. Contact administrator.');
+    let snap;
+    try {
+      snap = await getDoc(doc(db, 'users', cred.user.uid));
+    } catch {
+      await signOut(auth);
+      throw new AccountError('This account is disabled or has no staff profile. Contact the administrator.');
+    }
+    if (!snap.exists() || snap.data().is_active === false) {
+      await signOut(auth);
+      throw new AccountError('This account is disabled or has no staff profile. Contact the administrator.');
+    }
     setUser({ id: snap.id, ...snap.data() } as User);
   }, []);
 
   const signup = useCallback(async (username: string, password: string, role: UserRole) => {
-    const email = `${username.trim()}@iuiupark.app`;
+    const email = `${username.trim()}@iuiupark.app`.toLowerCase();
     const cred  = await createUserWithEmailAndPassword(auth, email, password);
-    const userData = {
-      username: username.trim(),
-      role,
-      name: username.trim(),
-      email,
-      created_at: new Date().toISOString()
+    const name = username.trim();
+    const userData: Omit<User, 'id'> = {
+      username: name, role, email,
+      first_name: name, last_name: '', full_name: name, phone: '',
+      is_active: true, date_joined: new Date().toISOString(),
     };
     await setDoc(doc(db, 'users', cred.user.uid), userData);
-    setUser({ id: cred.user.uid, ...userData } as User);
+    setUser({ id: cred.user.uid, ...userData });
   }, []);
 
   const logout = useCallback(() => {

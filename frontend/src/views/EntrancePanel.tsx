@@ -173,8 +173,12 @@ export default function EntrancePanel() {
       {/* Giant available count */}
       <div style={s.countBlock}>
         <p style={s.countLabel}>WELCOME!</p>
-        <p style={s.countNumber}>{lot?.available_slots ?? '—'}</p>
-        <p style={s.countSub}>spaces available of {lot?.total_capacity ?? '—'}</p>
+        <p style={s.countNumber}>{lot?.sensors_online === false ? '—' : (lot?.available_slots ?? '—')}</p>
+        <p style={s.countSub}>
+          {lot?.sensors_online === false
+            ? 'Live availability temporarily unavailable — please ask the attendant'
+            : `spaces available of ${lot?.total_capacity ?? '—'}`}
+        </p>
       </div>
 
       {/* Section-level breakdown */}
@@ -183,7 +187,9 @@ export default function EntrancePanel() {
           const group   = slotsByClass[cls];
           if (!group.length) return null;
           const vacant  = group.filter(s => s.status === 'vacant').length;
-          const isFull  = vacant === 0;
+          const unknown = group.filter(s => s.status === 'unknown').length;
+          // Never claim "full" from missing sensor data.
+          const isFull  = vacant === 0 && unknown === 0;
           return (
             <div key={cls} style={{
               ...s.sectionCard,
@@ -194,7 +200,7 @@ export default function EntrancePanel() {
                 {classLabel[cls]}
               </p>
               <p style={{ ...s.sectionCount, color: isFull ? G.red : G.white }}>
-                {isFull ? 'SECTION FULL' : `${vacant} / ${group.length}`}
+                {isFull ? 'SECTION FULL' : unknown === group.length ? 'NO LIVE DATA' : `${vacant} / ${group.length}`}
               </p>
               {/* Mini slot grid */}
               <div style={s.miniGrid}>

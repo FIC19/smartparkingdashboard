@@ -512,7 +512,7 @@ function LicensePlatesPanel({
 
   const lotName = (id: string) => lots.find(l => l.id === id)?.name ?? '—';
 
-  let filtered = tickets.filter(t => {
+  const filtered = tickets.filter(t => {
     if (filter === 'no_plate') return !t.license_plate;
     if (filter === 'active')   return t.status === 'active';
     return true;

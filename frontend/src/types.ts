@@ -51,6 +51,10 @@ export interface ParkingLot {
   available_slots: number;
   occupied_slots: number;
   is_full: boolean;
+  /** an ESP32 for this lot has a fresh heartbeat (slot counts are live) */
+  sensors_online?: boolean;
+  /** newest ESP32 heartbeat for this lot (ISO) */
+  sensors_last_seen?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -92,7 +96,8 @@ export interface SlotType {
   description: string;
 }
 
-export type SlotStatus = 'vacant' | 'occupied' | 'reserved' | 'maintenance';
+/** 'unknown' = no live sensor reading (ESP32 offline / never reported). */
+export type SlotStatus = 'vacant' | 'occupied' | 'reserved' | 'maintenance' | 'unknown';
 
 export interface ParkingSlot {
   id: string;
@@ -103,6 +108,11 @@ export interface ParkingSlot {
   status: SlotStatus;
   sensor_id: string;
   last_updated: string;
+  // live-sensor enrichment
+  /** true when status comes from a fresh ESP32 reading */
+  live?: boolean;
+  /** last reading from an ESP32 that is now offline (stale, informational only) */
+  last_known_status?: 'vacant' | 'occupied' | null;
   // enriched by serializer
   vehicle_type?: string | null;
   license_plate?: string | null;
@@ -307,7 +317,7 @@ export interface WSMessage<T = unknown> {
 export type DeviceType = 'entrance_unit' | 'exit_unit' | 'slot_sensor' | 'smoke_sensor';
 
 export interface Device {
-  id: number;
+  id: string | number;
   device_id: string;
   name: string;
   device_type: DeviceType;

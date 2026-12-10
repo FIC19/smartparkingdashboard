@@ -1,80 +1,58 @@
 /**
- * IUIU Smart Parking — Device Event WebSocket Hook
- * Connects to ws://host/ws/devices/ and dispatches typed hardware events
- * (device_status, gate_opened, fire_alert) to registered handlers.
+ * IUIU Smart Parking — live ESP32 device status over Firebase Realtime Database.
+ * Emits `device_status` on every heartbeat, and `device_online` / `device_offline`
+ * when a device starts or stops sending heartbeats.
  */
 import { useEffect, useRef, useCallback } from 'react';
+import { ref, onValue } from 'firebase/database';
+import { rtdb } from '../firebase';
+import { ONLINE_WINDOW_MS, sendDeviceCommand, serverNow, type EspCommand, type RtdbDevice } from '../live';
 import type { WSMessageType } from '../types';
 
 type Handler<T = unknown> = (payload: T) => void;
 type HandlerMap = Partial<Record<WSMessageType, Handler<any>>>;
 
-const RECONNECT_DELAY   = 3000;
-
-function websocketBase() {
-  if (import.meta.env.VITE_WS_URL) return import.meta.env.VITE_WS_URL;
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}`;
-}
-
 export function useDeviceWebSocket(handlers: HandlerMap) {
-  const wsRef          = useRef<WebSocket | null>(null);
-  const handlersRef    = useRef<HandlerMap>(handlers);
-  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isMounted      = useRef(true);
+  const handlersRef = useRef<HandlerMap>(handlers);
+  useEffect(() => { handlersRef.current = handlers; }, [handlers]);
 
   useEffect(() => {
-    handlersRef.current = handlers;
-  }, [handlers]);
+    const lastSeen: Record<string, number> = {};
+    const online: Record<string, boolean> = {};
+    const emit = (type: WSMessageType, payload: unknown) => handlersRef.current[type]?.(payload);
 
-  const connect = useCallback(() => {
-    if (!isMounted.current) return;
+    const unsub = onValue(ref(rtdb, 'devices'), snap => {
+      const devices = (snap.val() as Record<string, RtdbDevice> | null) ?? {};
+      for (const [device_id, d] of Object.entries(devices)) {
+        const seen = d.status?.last_seen ?? 0;
+        if (seen && seen !== lastSeen[device_id]) {
+          lastSeen[device_id] = seen;
+          emit('device_status', {
+            device_id, last_seen: new Date(seen).toISOString(),
+            ip_address: d.status?.ip ?? null, uptime_ms: d.status?.uptime_ms ?? 0,
+          });
+        }
+      }
+    });
 
-    const stored = localStorage.getItem('tokens');
-    const token  = stored ? (JSON.parse(stored) as { access: string }).access : '';
-    const url    = `${websocketBase()}/ws/devices/?token=${token}`;
+    // Detect devices going silent (no heartbeat within the window)
+    const timer = setInterval(() => {
+      const now = serverNow();
+      for (const [device_id, seen] of Object.entries(lastSeen)) {
+        const isOnline = now - seen < ONLINE_WINDOW_MS;
+        if (online[device_id] !== isOnline) {
+          online[device_id] = isOnline;
+          emit(isOnline ? 'device_online' : 'device_offline', { device_id });
+        }
+      }
+    }, 2_000);
 
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      console.info('[DeviceWS] Connected');
-      const ping = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ping' }));
-      }, 30_000);
-      ws.addEventListener('close', () => clearInterval(ping));
-    };
-
-    ws.onmessage = (ev: MessageEvent) => {
-      try {
-        const msg = JSON.parse(ev.data as string);
-        const handler = handlersRef.current[msg.type as WSMessageType];
-        if (handler) handler(msg.payload);
-      } catch {}
-    };
-
-    ws.onclose = () => {
-      if (!isMounted.current) return;
-      reconnectTimer.current = setTimeout(connect, RECONNECT_DELAY);
-    };
-
-    ws.onerror = () => ws.close();
+    return () => { unsub(); clearInterval(timer); };
   }, []);
 
-  useEffect(() => {
-    isMounted.current = true;
-    connect();
-    return () => {
-      isMounted.current = false;
-      if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
-      wsRef.current?.close();
-    };
-  }, [connect]);
-
   const send = useCallback((msg: Record<string, unknown>) => {
-    if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify(msg));
-    }
+    const { command, device_id, ...rest } = msg as { command?: EspCommand; device_id?: string };
+    if (command) sendDeviceCommand(command, rest, device_id);
   }, []);
 
   return { send };

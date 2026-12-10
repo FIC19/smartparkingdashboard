@@ -3,7 +3,8 @@
  * Handles routing, role-based guards, and the login screen.
  */
 import React, { useState } from 'react';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider, useAuth, AccountError } from './context/AuthContext';
+import SystemStatus from './components/SystemStatus';
 import AdminDashboard             from './views/AdminDashboard';
 import ParkingAttendantDashboard  from './views/ParkingAttendantDashboard';
 import EntranceAttendantDashboard from './views/EntranceAttendantDashboard';
@@ -40,8 +41,11 @@ function LoginScreen() {
     setLoading(true);
     try {
       await login(username.trim(), password);
-    } catch {
-      setError('Invalid credentials. Please check your username and password.');
+    } catch (err) {
+      setError(err instanceof AccountError ? err.message
+        : (err as { code?: string })?.code === 'auth/network-request-failed'
+          ? 'Cannot reach Firebase. Check your internet connection.'
+          : 'Invalid credentials. Please check your username and password.');
     } finally {
       setLoading(false);
     }
@@ -223,6 +227,7 @@ export default function App() {
       `}</style>
       <AuthProvider>
         <RoleRouter />
+        <SystemStatus />
       </AuthProvider>
     </>
   );

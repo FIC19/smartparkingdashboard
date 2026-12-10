@@ -1,0 +1,120 @@
+rules_version = '2';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IUIU Smart Parking — Firestore security rules (role-based)
+//
+// Every request must come from a signed-in account that has an ACTIVE staff
+// profile in /users/{uid}. Accounts without a profile (e.g. someone who
+// self-registered through the public API, or the ESP32 device account) get
+// nothing here.
+//
+// Roles: admin · attendant · entrance_attendant · exit_attendant ·
+//        entrance_display · exit_display
+// ─────────────────────────────────────────────────────────────────────────────
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── helpers ──────────────────────────────────────────────────────────────
+    function signedIn()   { return request.auth != null; }
+    function me()         { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isStaff()    { return signedIn()
+                                && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                                && me().is_active == true; }
+    function role()       { return me().role; }
+    function hasRole(rs)  { return isStaff() && role() in rs; }
+    function isAdmin()    { return hasRole(['admin']); }
+
+    function attendants() { return ['admin', 'attendant', 'entrance_attendant', 'exit_attendant']; }
+    function displays()   { return ['entrance_display', 'exit_display']; }
+    function anyStaff()   { return attendants().concat(displays()); }
+
+    function changed()           { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function onlyChanges(keys)   { return changed().hasOnly(keys); }
+
+    // ── staff profiles ───────────────────────────────────────────────────────
+    // No self-registration, no self-promotion. Admin manages everyone.
+    match /users/{uid} {
+      allow read:   if isAdmin() || (isStaff() && request.auth.uid == uid);
+      allow create: if isAdmin()
+                    && request.resource.data.role in anyStaff()
+                    && request.resource.data.is_active is bool;
+      allow update: if isAdmin()
+                    && request.resource.data.role in anyStaff()
+                    // an admin cannot demote or deactivate themselves (prevents lock-out)
+                    && (uid != request.auth.uid || !changed().hasAny(['role', 'is_active']));
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
+    // ── lot configuration (everyone reads, admin writes) ─────────────────────
+    match /lots/{id}       { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /slot_types/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /entrances/{id}  { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /exits/{id}      { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /audio_configs/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /assignments/{id}   { allow read: if hasRole(attendants()); allow write: if isAdmin(); }
+
+    // Slot status overrides (maintenance / reserved) are admin-only.
+    // Live occupancy comes from the ESP32 via the Realtime Database.
+    match /slots/{id}      { allow read: if isStaff(); allow write: if isAdmin(); }
+
+    // ── tickets ──────────────────────────────────────────────────────────────
+    match /tickets/{id} {
+      allow read: if hasRole(attendants());
+
+      // New tickets start active and unpaid.
+      allow create: if hasRole(attendants())
+                    && request.resource.data.status == 'active'
+                    && request.resource.data.amount_charged == 0;
+
+      allow update: if isAdmin()
+        // Parking attendant: plate correction and slot assignment only.
+        || (hasRole(['attendant'])
+            && resource.data.status == 'active'
+            && onlyChanges(['license_plate', 'assigned_slot', 'slot_number', 'updated_at']))
+        // Exit attendant: check out an active ticket exactly once.
+        || (hasRole(['exit_attendant'])
+            && resource.data.status == 'active'
+            && request.resource.data.status in ['paid', 'exempt']
+            && onlyChanges(['status', 'exit_time', 'duration_hours', 'exit_gate', 'payment_method',
+                            'amount_charged', 'mobile_money_ref', 'calculated_fee',
+                            'exempt_reason', 'is_service_exempt', 'updated_at']));
+
+      allow delete: if false;   // tickets are never deleted (void them instead)
+    }
+
+    // ── payments: append-only ledger ─────────────────────────────────────────
+    match /transactions/{id} {
+      allow read:   if hasRole(['admin', 'exit_attendant']);
+      allow create: if hasRole(['admin', 'exit_attendant'])
+                    && request.resource.data.amount is number
+                    && request.resource.data.amount > 0
+                    && exists(/databases/$(database)/documents/tickets/$(request.resource.data.ticket));
+      allow update, delete: if false;
+    }
+
+    // ── alerts / audit ───────────────────────────────────────────────────────
+    match /alerts/{id} {
+      allow read:   if isStaff();
+      allow create: if hasRole(attendants());
+      allow update: if isAdmin() && onlyChanges(['is_resolved', 'resolved_at', 'updated_at']);
+      allow delete: if false;
+    }
+    match /audit_logs/{id} {
+      allow read:   if isAdmin();
+      allow create: if isStaff();
+      allow update, delete: if false;
+    }
+
+    // Gate-open audit trail (the actual command goes to the ESP32 via RTDB).
+    match /gate_commands/{id} {
+      allow read:   if isAdmin();
+      allow create: if isAdmin()
+                    || (hasRole(['entrance_attendant']) && request.resource.data.type == 'entrance')
+                    || (hasRole(['exit_attendant'])     && request.resource.data.type == 'exit');
+      allow update, delete: if false;
+    }
+
+    // Everything else (incl. legacy Firestore device collections) is closed.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

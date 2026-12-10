@@ -3,10 +3,13 @@
  * Menu: Dashboard | Vehicle Categories | Slots & Gates | Vehicles Parked |
  *       Attendants | Pricing | Alerts | Audit Logs | System
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import { useLotWebSocket } from '../hooks/useWebSocket';
+import DeviceManagement from './DeviceManagement';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   lotsAPI, usersAPI, slotTypesAPI, slotsAPI, entrancesAPI, exitsAPI,
   alertsAPI, auditAPI, ticketsAPI,
+  openGateWithFeedback,
 } from '../api/client';
 import type {
   ParkingLot, LotAnalytics, User, SlotType, ParkingSlot,
@@ -21,7 +24,7 @@ const C = {
   info:'#2563eb', text:'#111827', bg:'#f8fafc',
 };
 
-type Sec = 'dashboard'|'vehicles'|'slots'|'parked'|'attendants'|'pricing'|'alerts'|'audit'|'system';
+type Sec = 'dashboard'|'vehicles'|'slots'|'parked'|'attendants'|'pricing'|'alerts'|'audit'|'devices'|'system';
 
 const NAV:{id:Sec;icon:string;label:string}[] = [
   {id:'dashboard',  icon:'📊', label:'Dashboard'},
@@ -32,6 +35,7 @@ const NAV:{id:Sec;icon:string;label:string}[] = [
   {id:'pricing',    icon:'💰', label:'Pricing'},
   {id:'alerts',     icon:'🔥', label:'Alerts'},
   {id:'audit',      icon:'📋', label:'Audit Logs'},
+  {id:'devices',    icon:'📡', label:'Devices & IoT Health'},
   {id:'system',     icon:'⚙️',  label:'System'},
 ];
 
@@ -173,15 +177,16 @@ function BarChart({hours}:{hours:number[]}) {
 
 // ── Slot Grid ─────────────────────────────────────────────────────────────────
 function SlotGrid({slots}:{slots:ParkingSlot[]}) {
-  const STATUS_COLOR:Record<string,string> = {vacant:'#dcfce7',occupied:'#fee2e2',reserved:'#fef3c7',maintenance:'#f3f4f6'};
-  const STATUS_TEXT:Record<string,string>  = {vacant:C.primary,occupied:C.danger,reserved:C.warning,maintenance:C.muted};
+  const STATUS_COLOR:Record<string,string> = {vacant:'#dcfce7',occupied:'#fee2e2',reserved:'#fef3c7',maintenance:'#f3f4f6',unknown:'#e5e7eb'};
+  const STATUS_TEXT:Record<string,string>  = {vacant:C.primary,occupied:C.danger,reserved:C.warning,maintenance:C.muted,unknown:C.muted};
   return (
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(110px,1fr))',gap:10}}>
       {slots.map(s=>(
         <div key={s.id} style={{background:STATUS_COLOR[s.status]||'#f3f4f6',borderRadius:12,padding:'12px 10px',textAlign:'center',border:`2px solid ${STATUS_TEXT[s.status]||C.muted}30`}}>
-          <div style={{fontSize:20,marginBottom:4}}>{s.status==='occupied'?'🔴':s.status==='reserved'?'🟡':s.status==='maintenance'?'🔧':'🟢'}</div>
+          <div style={{fontSize:20,marginBottom:4}}>{s.status==='occupied'?'🔴':s.status==='reserved'?'🟡':s.status==='maintenance'?'🔧':s.status==='unknown'?'❔':'🟢'}</div>
           <div style={{fontWeight:800,fontSize:15,color:C.text}}>{s.slot_number}</div>
-          <div style={{fontSize:10,color:STATUS_TEXT[s.status]||C.muted,fontWeight:600,textTransform:'uppercase',marginTop:2}}>{s.status}</div>
+          <div style={{fontSize:10,color:STATUS_TEXT[s.status]||C.muted,fontWeight:600,textTransform:'uppercase',marginTop:2}}>{s.status==='unknown'?'no live reading':s.status}</div>
+          {s.status==='unknown'&&s.last_known_status&&<div style={{fontSize:9,color:C.muted,marginTop:2}}>last known: {s.last_known_status} (stale)</div>}
           {s.license_plate&&<div style={{fontSize:10,color:C.text,marginTop:4,background:'#fff',borderRadius:6,padding:'2px 6px'}}>{s.license_plate}</div>}
         </div>
       ))}
@@ -456,6 +461,11 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
   const [entForm,setEntForm]=useState({name:'',sensor_id:'',camera_ip:'',servo_channel:'0'});
   const [exitForm,setExitForm]=useState({name:'',sensor_id:'',servo_channel:'0'});
 
+  // Live slot readings from the ESP32 (or 'unknown' when it goes offline)
+  useLotWebSocket(lot.id,{
+    slot_update:(p:any)=>setSlots(prev=>prev.map(s=>s.id===p.id&&s.status!=='maintenance'&&s.status!=='reserved'?{...s,...p}:s)),
+  });
+
   const load=useCallback(()=>{
     Promise.all([
       slotsAPI.list({lot:lot.id}),
@@ -495,8 +505,7 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
     }catch{showToast('Failed','error');}
   };
   const openGate=(type:'entrance'|'exit',id:string)=>{
-    const fn=type==='entrance'?entrancesAPI.openGate:exitsAPI.openGate;
-    fn(id).then(()=>showToast(`Gate opened`)).catch(()=>showToast('Gate error','error'));
+    openGateWithFeedback(type,id,true).then(g=>showToast(g.message,g.ok?undefined:'error'));
   };
 
   if(loading)return <Loader/>;
@@ -1149,7 +1158,7 @@ function SystemSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'s
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:20,marginBottom:24}}>
         <div style={card}>
           <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:14}}>🏢 Lot Information</div>
-          {[['Name',lot.name],['Location',lot.location],['Total Capacity',lot.total_capacity],['Available',lot.available_slots],['Occupied',lot.occupied_slots],['Status',lot.is_full?'FULL':'Available']].map(([k,v])=>(
+          {[['Name',lot.name],['Location',lot.location],['Total Capacity',lot.total_capacity],['Available',lot.available_slots],['Occupied',lot.occupied_slots],['Status',lot.is_full?'FULL':lot.sensors_online===false?'Sensors offline (no live readings)':'Available']].map(([k,v])=>(
             <div key={String(k)} style={{display:'flex',justifyContent:'space-between',padding:'8px 0',borderBottom:`1px solid ${C.border}`,fontSize:13}}>
               <span style={{color:C.muted}}>{k}</span>
               <span style={{fontWeight:600,color:C.text}}>{String(v)}</span>
@@ -1194,6 +1203,17 @@ export default function AdminDashboard({ onLogout }: Props) {
   const [activeLot, setActiveLot] = useState<ParkingLot | null>(null);
   const { toastEl, show: showToast } = useToast();
 
+  // Keep header counts / sensor state live (debounced refresh on sensor changes)
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLotWebSocket(activeLot?.id ?? '', {
+    slot_update: () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      refreshTimer.current = setTimeout(() => {
+        if (activeLot) lotsAPI.get(activeLot.id).then(r => setActiveLot(r.data)).catch(() => {});
+      }, 800);
+    },
+  });
+
   useEffect(() => {
     lotsAPI.list().then(r => {
       const list = Array.isArray(r.data) ? r.data : (r.data.results || []);
@@ -1207,7 +1227,7 @@ export default function AdminDashboard({ onLogout }: Props) {
   const SECTION_LABEL: Record<Sec, string> = {
     dashboard:'Dashboard', vehicles:'Vehicle Categories', slots:'Slots & Gates',
     parked:'Vehicles Parked', attendants:'Attendants', pricing:'Pricing',
-    alerts:'Alerts', audit:'Audit Logs', system:'System',
+    alerts:'Alerts', audit:'Audit Logs', devices:'Devices & IoT Health', system:'System',
   };
 
   return (
@@ -1310,7 +1330,7 @@ export default function AdminDashboard({ onLogout }: Props) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {activeLot && (
               <div style={{ background: activeLot.is_full ? '#fee2e2' : C.light, color: activeLot.is_full ? C.danger : C.primary, borderRadius: 8, padding: '5px 12px', fontSize: 12, fontWeight: 700 }}>
-                {activeLot.is_full ? '🔴 LOT FULL' : `🟢 ${activeLot.available_slots} VACANT`}
+                {activeLot.sensors_online === false ? '⚪ SENSORS OFFLINE' : activeLot.is_full ? '🔴 LOT FULL' : `🟢 ${activeLot.available_slots} VACANT`}
               </div>
             )}
             <div style={{ fontSize: 12, color: C.muted }}>{new Date().toLocaleDateString('en-UG', { dateStyle: 'full' })}</div>
@@ -1331,6 +1351,7 @@ export default function AdminDashboard({ onLogout }: Props) {
               {section === 'pricing'    && <PricingSection    lot={activeLot} showToast={showToast} />}
               {section === 'alerts'     && <AlertsSection     lot={activeLot} showToast={showToast} />}
               {section === 'audit'      && <AuditSection />}
+              {section === 'devices'    && <DeviceManagement  lots={lots} showToast={showToast} />}
               {section === 'system'     && <SystemSection     lot={activeLot} showToast={showToast} />}
             </>
           )}

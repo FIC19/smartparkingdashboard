@@ -8,6 +8,12 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import {
+  DEFAULT_DEVICE_ID, ONLINE_WINDOW_MS, publishLotEvent, readDevices, readLiveOccupancy,
+  sendDeviceCommand, serverNow, gateCommandMessage, type LiveOccupancy,
+} from '../live';
+import { ref as rtdbRef, update as rtdbUpdate, remove as rtdbRemove, get as rtdbGet, set as rtdbSet, query as rtdbQuery, limitToLast } from 'firebase/database';
+import { rtdb } from '../firebase';
 import type {
   User, ParkingLot, Entrance, Exit, SlotType, ParkingSlot,
   Ticket, Transaction, AudioConfig, Alert, AuditLog,
@@ -24,10 +30,10 @@ function snap<T>(d: DocumentData): T {
 }
 
 async function listCol<T>(col: string, filters: any[] = []): Promise<{ data: PaginatedResponse<T> }> {
-  let q: any = collection(db, col);
-  if (filters.length) q = query(q, ...filters);
+  const base = collection(db, col);
+  const q = filters.length ? query(base, ...filters) : base;
   const s = await getDocs(q);
-  const results = s.docs.map(d => ({ id: d.id, ...d.data() })) as T[];
+  const results = s.docs.map(d => ({ id: d.id, ...(d.data() as object) })) as T[];
   return { data: { count: results.length, results, next: null, previous: null } };
 }
 
@@ -70,26 +76,72 @@ export const authAPI = {
 
 // ── PARKING LOTS ──────────────────────────────────────────────────────────────
 
+/**
+ * Slots of a lot with LIVE status from the ESP32.
+ * Without a fresh reading a slot is 'unknown' — never assumed vacant. Admin overrides
+ * ('maintenance' / 'reserved') always win.
+ */
+export function applyLiveStatus(slot: ParkingSlot, occ: LiveOccupancy): ParkingSlot {
+  if (slot.status === 'maintenance' || slot.status === 'reserved') return { ...slot, live: false };
+  const sensor = slot.sensor_id || slot.slot_number;
+  if (sensor in occ.live) return { ...slot, status: occ.live[sensor] ? 'occupied' : 'vacant', live: true, last_known_status: null };
+  const lk = sensor in occ.stale ? (occ.stale[sensor] ? 'occupied' : 'vacant') : null;
+  return { ...slot, status: 'unknown', live: false, last_known_status: lk };
+}
+
+async function liveSlots(lotId: string): Promise<{ slots: ParkingSlot[]; occ: LiveOccupancy }> {
+  const [s, occ] = await Promise.all([
+    getDocs(query(collection(db, 'slots'), where('lot', '==', lotId))),
+    readLiveOccupancy(lotId).catch((): LiveOccupancy => ({ online: false, lastSeen: null, live: {}, stale: {} })),
+  ]);
+  const slots = s.docs.map(d => applyLiveStatus({ id: d.id, ...d.data() } as ParkingSlot, occ));
+  return { slots, occ };
+}
+
+async function withCounts(lot: ParkingLot): Promise<ParkingLot> {
+  const { slots, occ } = await liveSlots(lot.id);
+  const occupied  = slots.filter(s => s.status === 'occupied').length;
+  const available = slots.filter(s => s.status === 'vacant').length;
+  const unknown   = slots.filter(s => s.status === 'unknown').length;
+  return {
+    ...lot,
+    total_capacity: slots.length,
+    occupied_slots: occupied,
+    available_slots: available,
+    // Only claim "full" when every slot is known; offline sensors never make the lot look full or free.
+    is_full: slots.length > 0 && unknown === 0 && available === 0,
+    sensors_online: occ.online,
+    sensors_last_seen: occ.lastSeen ? new Date(occ.lastSeen).toISOString() : null,
+  };
+}
+
 export const lotsAPI = {
-  list:   ()                              => listCol<ParkingLot>('lots'),
-  get:    (id: string)                    => getOne<ParkingLot>('lots', id),
+  list: async (): Promise<{ data: PaginatedResponse<ParkingLot> }> => {
+    const res = await listCol<ParkingLot>('lots');
+    res.data.results = await Promise.all(res.data.results.map(withCounts));
+    return res;
+  },
+  get: async (id: string): Promise<{ data: ParkingLot }> => {
+    const res = await getOne<ParkingLot>('lots', id);
+    return { data: await withCounts(res.data) };
+  },
   create: (data: Partial<ParkingLot>)     => create<ParkingLot>('lots', data),
   update: (id: string, data: Partial<ParkingLot>) => update<ParkingLot>('lots', id, data),
   delete: (id: string)                    => remove('lots', id),
 
   analytics: async (id: string): Promise<{ data: LotAnalytics }> => {
-    const [lotSnap, slotsSnap, ticketsSnap] = await Promise.all([
+    const [lotSnap, { slots }, ticketsSnap] = await Promise.all([
       getDoc(doc(db, 'lots', id)),
-      getDocs(query(collection(db, 'slots'), where('lot', '==', id))),
+      liveSlots(id),
       getDocs(query(collection(db, 'tickets'), where('lot', '==', id), where('status', '==', 'active'))),
     ]);
     const lot = lotSnap.data() as ParkingLot;
-    const slots = slotsSnap.docs.map(d => d.data() as ParkingSlot);
     const occupied = slots.filter(s => s.status === 'occupied').length;
     return {
       data: {
         lot_id: id, lot_name: lot?.name ?? id,
-        total_capacity: slots.length, occupied, vacant: slots.length - occupied,
+        // Unknown (sensor offline) slots are neither vacant nor occupied.
+        total_capacity: slots.length, occupied, vacant: slots.filter(s => s.status === 'vacant').length,
         occupancy_rate: slots.length ? Math.round((occupied / slots.length) * 100) : 0,
         active_tickets: ticketsSnap.size, tickets_today: 0,
         revenue_today: 0, revenue_week: 0, revenue_month: 0,
@@ -99,10 +151,7 @@ export const lotsAPI = {
     };
   },
 
-  slotsStatus: async (id: string): Promise<{ data: ParkingSlot[] }> => {
-    const s = await getDocs(query(collection(db, 'slots'), where('lot', '==', id)));
-    return { data: s.docs.map(d => ({ id: d.id, ...d.data() })) as ParkingSlot[] };
-  },
+  slotsStatus: async (id: string): Promise<{ data: ParkingSlot[] }> => ({ data: (await liveSlots(id)).slots }),
 
   revenueReport: async (id: string): Promise<{ data: RevenueRow[] }> => {
     const s = await getDocs(query(collection(db, 'transactions'), where('lot', '==', id), orderBy('processed_at', 'desc'), limit(30)));
@@ -122,9 +171,11 @@ export const entrancesAPI = {
   create:   (data: Partial<Entrance>) => create<Entrance>('entrances', data),
   update:   (id: string, data: Partial<Entrance>) => update<Entrance>('entrances', id, data),
   delete:   (id: string)   => remove('entrances', id),
+  /** Throws DeviceOfflineError if the ESP32 is offline. */
   openGate: async (id: string) => {
-    await addDoc(collection(db, 'gate_commands'), { gate_id: id, type: 'entrance', command: 'open', created_at: serverTimestamp() });
-    return { data: {} };
+    const command_id = await sendDeviceCommand('open_entrance_gate', { gate_id: id });
+    await addDoc(collection(db, 'gate_commands'), { gate_id: id, type: 'entrance', command: 'open', command_id, created_at: serverTimestamp() }).catch(() => {});
+    return { data: { command_id } };
   },
 };
 
@@ -134,11 +185,22 @@ export const exitsAPI = {
   create:   (data: Partial<Exit>) => create<Exit>('exits', data),
   update:   (id: string, data: Partial<Exit>) => update<Exit>('exits', id, data),
   delete:   (id: string)   => remove('exits', id),
+  /** Throws DeviceOfflineError if the ESP32 is offline. */
   openGate: async (id: string) => {
-    await addDoc(collection(db, 'gate_commands'), { gate_id: id, type: 'exit', command: 'open', created_at: serverTimestamp() });
-    return { data: {} };
+    const command_id = await sendDeviceCommand('open_exit_gate', { gate_id: id });
+    await addDoc(collection(db, 'gate_commands'), { gate_id: id, type: 'exit', command: 'open', command_id, created_at: serverTimestamp() }).catch(() => {});
+    return { data: { command_id } };
   },
 };
+
+/**
+ * Open a gate and describe the real outcome (never throws).
+ * waitForAck: wait for the ESP32 to confirm execution (manual "Open gate" buttons).
+ */
+export function openGateWithFeedback(type: 'entrance' | 'exit', gateId: string, waitForAck = false) {
+  return gateCommandMessage(async () =>
+    (await (type === 'entrance' ? entrancesAPI : exitsAPI).openGate(gateId)).data.command_id, waitForAck);
+}
 
 // ── SLOT TYPES & SLOTS ────────────────────────────────────────────────────────
 
@@ -150,7 +212,14 @@ export const slotTypesAPI = {
 };
 
 export const slotsAPI = {
-  list:   (params?: Record<string, string>) => listCol<ParkingSlot>('slots', params?.lot ? [where('lot', '==', params.lot)] : []),
+  list: async (params?: Record<string, string>): Promise<{ data: PaginatedResponse<ParkingSlot> }> => {
+    const res = await listCol<ParkingSlot>('slots', params?.lot ? [where('lot', '==', params.lot)] : []);
+    const lots = [...new Set(res.data.results.map(s => s.lot))];
+    const occ = Object.fromEntries(await Promise.all(lots.map(async l =>
+      [l, await readLiveOccupancy(l).catch((): LiveOccupancy => ({ online: false, lastSeen: null, live: {}, stale: {} }))] as const)));
+    res.data.results = res.data.results.map(s => applyLiveStatus(s, occ[s.lot]));
+    return res;
+  },
   create: (data: Partial<ParkingSlot>)      => create<ParkingSlot>('slots', data),
   update: (id: string, data: Partial<ParkingSlot>) => update<ParkingSlot>('slots', id, data),
   setStatus: (id: string, slotStatus: string) => update<ParkingSlot>('slots', id, { status: slotStatus, last_updated: serverTimestamp() }),
@@ -183,7 +252,9 @@ export const ticketsAPI = {
       ai_classification_raw: {}, attendant: null, attendant_name: null,
       assigned_slot: null, slot_number: null, exit_gate: null,
     };
-    return create<Ticket>('tickets', payload);
+    const res = await create<Ticket>('tickets', payload);
+    publishLotEvent(res.data.lot, 'ticket_created', res.data);
+    return res;
   },
 
   checkout: async (id: string, data: TicketCheckoutPayload): Promise<{ data: Ticket }> => {
@@ -206,7 +277,9 @@ export const ticketsAPI = {
       });
     }
     const updated = await getDoc(ref);
-    return { data: snap<Ticket>(updated) };
+    const closed = snap<Ticket>(updated);
+    publishLotEvent(closed.lot, 'ticket_closed', closed);
+    return { data: closed };
   },
 
   update: (id: string, data: Partial<Ticket>) => update<Ticket>('tickets', id, data),
@@ -272,6 +345,9 @@ export const auditAPI = {
 
 export const gateAPI = {
   command: async (data: GateCommandPayload) => {
+    if (data.command === 'open') {
+      await sendDeviceCommand(data.gate_type === 'exit' ? 'open_exit_gate' : 'open_entrance_gate', { gate_id: data.gate_id });
+    }
     await addDoc(collection(db, 'gate_commands'), { ...data, created_at: serverTimestamp() });
     return { data: {} };
   },
@@ -279,20 +355,53 @@ export const gateAPI = {
 
 // ── USERS (Admin) ─────────────────────────────────────────────────────────────
 
+/** Mirror a profile's role/active flag into RTDB staff/{uid} (RTDB rules can't read Firestore). */
+async function syncStaffMirror(uid: string) {
+  const { auth } = await import('../firebase');
+  if (uid === auth.currentUser?.uid) return;   // admins cannot change their own role/active flag
+  const s = await getDoc(doc(db, 'users', uid));
+  if (!s.exists()) { await rtdbRemove(rtdbRef(rtdb, `staff/${uid}`)); return; }
+  const u = s.data() as User;
+  await rtdbSet(rtdbRef(rtdb, `staff/${uid}`), { role: u.role, active: u.is_active !== false });
+}
+
 export const usersAPI = {
   list:   (params?: Record<string, string>) => listCol<User>('users', params?.role ? [where('role', '==', params.role)] : []),
   get:    (id: string) => getOne<User>('users', id),
   create: async (data: Partial<User> & { password: string }) => {
-    const { createUserWithEmailAndPassword } = await import('firebase/auth');
-    const { auth } = await import('../firebase');
-    const email = `${data.username}@iuiupark.app`;
-    const cred = await createUserWithEmailAndPassword(auth, email, data.password);
-    const { password: _p, ...profile } = data;
-    await setDoc(doc(db, 'users', cred.user.uid), { ...profile, email, created_at: serverTimestamp(), updated_at: serverTimestamp() });
-    return getOne<User>('users', cred.user.uid);
+    // Use a throw-away secondary app so the admin stays signed in.
+    const { initializeApp, deleteApp } = await import('firebase/app');
+    const { getAuth, createUserWithEmailAndPassword, signOut } = await import('firebase/auth');
+    const { app } = await import('../firebase');
+    const secondary = initializeApp(app.options, `create-user-${Date.now()}`);
+    try {
+      const username = (data.username ?? '').trim();
+      const email = `${username}@iuiupark.app`.toLowerCase();
+      const cred = await createUserWithEmailAndPassword(getAuth(secondary), email, data.password);
+      const { password: _p, ...profile } = data;
+      const first = profile.first_name ?? username;
+      const last  = profile.last_name ?? '';
+      await setDoc(doc(db, 'users', cred.user.uid), {
+        phone: '', is_active: true, ...profile, username, email,
+        first_name: first, last_name: last, full_name: `${first} ${last}`.trim(),
+        date_joined: new Date().toISOString(), created_at: serverTimestamp(), updated_at: serverTimestamp(),
+      });
+      await syncStaffMirror(cred.user.uid);
+      await signOut(getAuth(secondary));
+      return getOne<User>('users', cred.user.uid);
+    } finally {
+      await deleteApp(secondary);
+    }
   },
-  update: (id: string, data: Partial<User>) => update<User>('users', id, data),
-  delete: (id: string) => remove('users', id),
+  update: async (id: string, data: Partial<User>) => {
+    const res = await update<User>('users', id, data);
+    await syncStaffMirror(id);
+    return res;
+  },
+  delete: async (id: string) => {
+    await rtdbRemove(rtdbRef(rtdb, `staff/${id}`));
+    return remove('users', id);
+  },
   me: async (): Promise<{ data: User }> => {
     const { auth } = await import('../firebase');
     const uid = auth.currentUser?.uid;
@@ -313,29 +422,106 @@ export const assignmentsAPI = {
   delete: (id: string) => remove('assignments', id),
 };
 
-// ── ESP32 DEVICES ─────────────────────────────────────────────────────────────
+// ── ESP32 DEVICES (Realtime Database) ────────────────────────────────────────
+
+function toDevice(device_id: string, d: any): Device {
+  const seen: number | null = d?.status?.last_seen ?? null;
+  const age = seen ? serverNow() - seen : null;
+  return {
+    id: device_id as any,
+    device_id,
+    name: d?.info?.name ?? device_id,
+    device_type: d?.info?.device_type ?? 'entrance_unit',
+    lot: d?.info?.lot ?? null,
+    lot_name: null,
+    online_status: age !== null && age < ONLINE_WINDOW_MS,
+    last_seen: seen ? new Date(seen).toISOString() : null,
+    seconds_since_seen: age !== null ? Math.max(0, Math.round(age / 1000)) : null,
+    ip_address: d?.status?.ip ?? null,
+    firmware_version: d?.status?.fw ?? '',
+    notes: d?.info?.notes ?? '',
+    created_at: '',
+    updated_at: '',
+  };
+}
+
+async function getDevice(id: string | number): Promise<{ data: Device }> {
+  const s = await rtdbGet(rtdbRef(rtdb, `devices/${id}`));
+  return { data: toDevice(String(id), s.val()) };
+}
 
 export const devicesAPI = {
-  list:   () => listCol<Device>('devices'),
-  get:    (id: number) => getOne<Device>('devices', String(id)),
-  create: (data: Partial<Device>) => create<Device>('devices', data),
-  update: (id: number, data: Partial<Device>) => update<Device>('devices', String(id), data),
-  delete: (id: number) => remove('devices', String(id)),
-  events: (params?: Record<string, string>) => listCol<SensorEvent>('sensor_events', params?.device ? [where('device', '==', Number(params.device))] : []),
+  list: async (): Promise<{ data: PaginatedResponse<Device> }> => {
+    const all = await readDevices();
+    const results = Object.entries(all).map(([id, d]) => toDevice(id, d));
+    return { data: { count: results.length, results, next: null, previous: null } };
+  },
+  get: (id: string | number) => getDevice(id),
+  create: async (data: Partial<Device>) => {
+    const id = (data.device_id || DEFAULT_DEVICE_ID).trim();
+    await rtdbUpdate(rtdbRef(rtdb, `devices/${id}/info`), {
+      name: data.name ?? id, device_type: data.device_type ?? 'entrance_unit',
+      lot: data.lot ?? null, notes: data.notes ?? '',
+    });
+    return getDevice(id);
+  },
+  update: async (id: string | number, data: Partial<Device>) => {
+    const patch: Record<string, unknown> = {};
+    if (data.name !== undefined)        patch.name = data.name;
+    if (data.device_type !== undefined) patch.device_type = data.device_type;
+    if (data.lot !== undefined)         patch.lot = data.lot;
+    if (data.notes !== undefined)       patch.notes = data.notes;
+    await rtdbUpdate(rtdbRef(rtdb, `devices/${id}/info`), patch);
+    return getDevice(id);
+  },
+  delete: async (id: string | number) => {
+    await rtdbRemove(rtdbRef(rtdb, `devices/${id}`));
+    return { data: {} };
+  },
+  events: async (params?: Record<string, string>): Promise<{ data: PaginatedResponse<SensorEvent> }> => {
+    const all = await readDevices();
+    const ids = params?.device ? [params.device] : Object.keys(all);
+    const max = Number(params?.limit ?? 100);
+    const results: SensorEvent[] = [];
+    for (const id of ids) {
+      const s = await rtdbGet(rtdbQuery(rtdbRef(rtdb, `devices/${id}/events`), limitToLast(max)));
+      s.forEach(child => {
+        const e = child.val() ?? {};
+        const { event_type, ts, ...payload } = e;
+        results.push({
+          id: child.key as any, device: id as any, device_name: all[id]?.info?.name ?? id,
+          event_type, payload, timestamp: ts ? new Date(ts).toISOString() : '', processed: true,
+        });
+      });
+    }
+    results.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    return { data: { count: results.length, results: results.slice(0, max), next: null, previous: null } };
+  },
 };
 
 export const esp32API = {
   openGate: async (data: GateOpenPayload) => {
-    const ref = await addDoc(collection(db, 'device_commands'), { ...data, command_type: 'open_gate', executed: false, created_at: serverTimestamp() });
-    return { data: { status: 'queued', command_id: ref.id } };
+    const command_id = await sendDeviceCommand(
+      data.gate_type === 'exit' ? 'open_exit_gate' : 'open_entrance_gate',
+      data.duration_ms ? { duration_ms: data.duration_ms } : {},
+      data.device_id || DEFAULT_DEVICE_ID,
+    );
+    return { data: { status: 'queued', command_id } };
   },
   updateLCD: async (data: LCDUpdatePayload) => {
-    const ref = await addDoc(collection(db, 'device_commands'), { ...data, command_type: 'lcd_update', executed: false, created_at: serverTimestamp() });
-    return { data: { status: 'queued', command_id: ref.id } };
+    const command_id = await sendDeviceCommand('lcd_message', {
+      line1: (data.line1 ?? '').slice(0, 16), line2: (data.line2 ?? '').slice(0, 16),
+      ...(data.duration_ms ? { duration_ms: data.duration_ms } : {}),
+    }, data.device_id || DEFAULT_DEVICE_ID);
+    return { data: { status: 'queued', command_id } };
   },
   playAudio: async (data: AudioPlayPayload) => {
-    const ref = await addDoc(collection(db, 'device_commands'), { ...data, command_type: 'play_audio', executed: false, created_at: serverTimestamp() });
-    return { data: { status: 'queued', command_id: ref.id } };
+    const command_id = await sendDeviceCommand('play_audio', { track: data.track_number }, data.device_id || DEFAULT_DEVICE_ID);
+    return { data: { status: 'queued', command_id } };
+  },
+  emergencyOpenAll: async (device_id: string = DEFAULT_DEVICE_ID) => {
+    const command_id = await sendDeviceCommand('emergency_open_all', {}, device_id);
+    return { data: { status: 'queued', command_id } };
   },
 };
 

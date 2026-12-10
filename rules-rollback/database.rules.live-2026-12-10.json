@@ -1,0 +1,17 @@
+{
+  "rules": {
+    ".read": "auth != null",
+    ".write": "auth != null",
+    "devices": {
+      "$deviceId": {
+        "events": { ".indexOn": ["ts"] }
+      }
+    },
+    "lots": {
+      "$lotId": {
+        "feed": { ".indexOn": ["ts"] }
+      }
+    }
+  }
+}
+

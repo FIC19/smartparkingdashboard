@@ -1,0 +1,13 @@
+{
+  "name": "iuiu-firebase-rules-tests",
+  "private": true,
+  "type": "module",
+  "description": "Security-rules tests. Run from repo root: npm --prefix firebase-tests test",
+  "scripts": {
+    "test": "cd .. && firebase emulators:exec --only firestore,database --project demo-iuiu \"node --test firebase-tests/rules.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.0.0"
+  }
+}

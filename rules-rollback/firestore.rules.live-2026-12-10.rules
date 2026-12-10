@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// ROLLBACK COPY — the Firestore rules that were live on 2026-12-10 before the
+// role-based rules. Restore with:
+//   cp rules-rollback/firestore.rules.live-2026-12-10.rules firestore.rules
+//   firebase deploy --only firestore:rules --project iuiu-smart-parking
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function profile()  { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin()  { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && profile().role == 'admin'; }
+
+    match /users/{uid} {
+      allow read:   if signedIn();
+      allow create: if isAdmin() || (signedIn() && request.auth.uid == uid
+                      && (request.resource.data.role != 'admin' || request.auth.token.email == 'shafic@iuiupark.app'));
+      allow update: if isAdmin() || (signedIn() && request.auth.uid == uid
+                      && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'is_active']));
+      allow delete: if isAdmin();
+    }
+
+    match /{collection}/{docId} {
+      allow read, write: if signedIn() && collection != 'users';
+    }
+    match /{collection}/{docId}/{rest=**} {
+      allow read, write: if signedIn() && collection != 'users';
+    }
+  }
+}

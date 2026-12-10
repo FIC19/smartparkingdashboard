@@ -27,6 +27,7 @@ import React, {
 import EntranceDisplayScreen from './EntranceDisplayScreen';
 import {
   lotsAPI, slotsAPI, exitsAPI, ticketsAPI,
+  openGateWithFeedback,
 } from '../api/client';
 import { useLotWebSocket } from '../hooks/useWebSocket';
 import { useAuth } from '../context/AuthContext';
@@ -245,10 +246,10 @@ function ScanCheckoutPanel({
         mobile_money_ref: payMethod === 'mobile_money' ? mmoRef : undefined,
       });
       // Open gate
-      try { await exitsAPI.openGate(exitGateId); } catch {}
+      const g = await openGateWithFeedback('exit', exitGateId);
       setPaid(true);
       onCheckedOut(res.data);
-      showToast(`🔓 Gate opened! Ticket #${ticket.ticket_number} closed.`);
+      showToast(`✅ Ticket #${ticket.ticket_number} closed. ${g.message}`);
       printExitReceipt(res.data, lot, 0);
       // Reset after a moment
       setTimeout(() => {
@@ -506,10 +507,10 @@ function LostReceiptPanel({
         amount_charged:   totalFee,
         mobile_money_ref: payMethod === 'mobile_money' ? mmoRef : undefined,
       });
-      try { await exitsAPI.openGate(exitGateId); } catch {}
+      const g = await openGateWithFeedback('exit', exitGateId);
       setPaid(true);
       onCheckedOut(res.data);
-      showToast(`🔓 Gate opened! Lost receipt fee applied.`);
+      showToast(`✅ Lost receipt fee applied. ${g.message}`);
       printExitReceipt(res.data, lot, Number(lostFee));
       setTimeout(() => { setTicket(null); setPlateInput(''); setPaid(false); setMmoRef(''); }, 3000);
     } catch (err: any) { showToast(`❌ ${err?.response?.data?.detail ?? 'Checkout failed.'}`); }
@@ -537,9 +538,9 @@ function LostReceiptPanel({
         amount_charged:   Number(lostTicketFee),
         mobile_money_ref: payMethod === 'mobile_money' ? mmoRef : undefined,
       });
-      try { await exitsAPI.openGate(exitGateId); } catch {}
+      const g = await openGateWithFeedback('exit', exitGateId);
       onCheckedOut(checkoutRes.data);
-      showToast(`🔓 Gate opened! Lost ticket flat fee ${ugx(Number(lostTicketFee))} charged.`);
+      showToast(`✅ Lost ticket flat fee ${ugx(Number(lostTicketFee))} charged. ${g.message}`);
       printExitReceipt(checkoutRes.data, lot, 0);
       setNoInfoPlate(''); setNoInfoReason(''); setMmoRef('');
     } catch (err: any) { showToast(`❌ ${err?.response?.data?.detail ?? 'Checkout failed.'}`); }
@@ -567,9 +568,9 @@ function LostReceiptPanel({
         amount_charged: Number(noPlateFee),
         mobile_money_ref: payMethod === 'mobile_money' ? mmoRef : undefined,
       });
-      try { await exitsAPI.openGate(exitGateId); } catch {}
+      const g = await openGateWithFeedback('exit', exitGateId);
       onCheckedOut(checkoutRes.data);
-      showToast(`🔓 Gate opened! Flat fee ${ugx(Number(noPlateFee))} charged.`);
+      showToast(`✅ Flat fee ${ugx(Number(noPlateFee))} charged. ${g.message}`);
       printExitReceipt(checkoutRes.data, lot, 0);
       setNoInfoPlate(''); setNoInfoReason(''); setMmoRef('');
     } catch (err: any) { showToast(`❌ ${err?.response?.data?.detail ?? 'Checkout failed.'}`); }
@@ -874,8 +875,7 @@ function ExitGateControlPanel({
   const handleOpenGate = async () => {
     if (!selectedGate) { showToast('⚠ Select a gate.'); return; }
     setOpening(true);
-    try { await exitsAPI.openGate(selectedGate); showToast('🔓 Gate opened!'); }
-    catch { showToast('❌ Gate command failed.'); }
+    try { const g = await openGateWithFeedback('exit', selectedGate, true); showToast(g.message); }
     finally { setOpening(false); }
   };
 
@@ -894,9 +894,9 @@ function ExitGateControlPanel({
       await ticketsAPI.checkout(createRes.data.id, {
         exit_gate: selectedGate, payment_method: 'exempt' as any, amount_charged: 0,
       });
-      try { await exitsAPI.openGate(selectedGate); } catch {}
+      const g = await openGateWithFeedback('exit', selectedGate);
       onQuickLog(createRes.data);
-      showToast('🔓 Gate opened. Vehicle logged (no charge).');
+      showToast(`📋 Vehicle logged (no charge). ${g.message}`);
       setLogPlate(''); setLogReason('');
     } catch { showToast('❌ Log failed.'); }
     finally { setLogging(false); }

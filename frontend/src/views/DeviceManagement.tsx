@@ -90,10 +90,22 @@ export default function DeviceManagement({ lots, showToast }: Props) {
   // Live device status via WebSocket
   useDeviceWebSocket({
     device_status: (payload: any) => {
+      setDevices(prev => {
+        if (!prev.some(d => d.device_id === payload.device_id)) {
+          loadDevices(); // a new ESP32 just came online
+          return prev;
+        }
+        return prev.map(d =>
+          d.device_id === payload.device_id
+            ? { ...d, online_status: true, last_seen: payload.last_seen, seconds_since_seen: 0,
+                ip_address: payload.ip_address ?? d.ip_address }
+            : d
+        );
+      });
+    },
+    device_offline: (payload: any) => {
       setDevices(prev => prev.map(d =>
-        d.device_id === payload.device_id
-          ? { ...d, online_status: true, last_seen: payload.last_seen, seconds_since_seen: 0 }
-          : d
+        d.device_id === payload.device_id ? { ...d, online_status: false } : d
       ));
     },
   });
@@ -319,7 +331,7 @@ function DeviceCard({
         <Info label="IP"       value={device.ip_address ?? '—'} mono />
         <Info label="Firmware" value={device.firmware_version || '—'} mono />
         <Info label="Last Seen" value={formatAge(device.seconds_since_seen)} />
-        <Info label="Lot" value={device.lot_name ?? 'Unassigned'} />
+        <Info label="Lot" value={device.lot_name ?? lots.find(l => l.id === device.lot)?.name ?? device.lot ?? 'Unassigned'} />
       </div>
 
       {/* Assign lot */}
