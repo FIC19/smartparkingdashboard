@@ -346,7 +346,7 @@ const S: Record<string, React.CSSProperties> = {
     border: `3px solid ${G.border}`,
     borderTopColor: G.primary,
     borderRadius: '50%',
-    animation: 'spin 0.8s linear infinite',
+    animation: 'pulseDot 1.2s ease-in-out infinite',
   },
   ocrBadge: {
     background: '#fff',

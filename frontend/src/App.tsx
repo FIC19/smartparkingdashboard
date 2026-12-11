@@ -2,9 +2,12 @@
  * IUIU Smart Parking — Root Application
  * Handles routing, role-based guards, and the login screen.
  */
+import { UiIcon } from './components/Icon';
+import { SquareParking, User as UserIcon, Lock, Eye, EyeOff } from 'lucide-react';
 import React, { useState } from 'react';
 import { AuthProvider, useAuth, AccountError } from './context/AuthContext';
 import SystemStatus from './components/SystemStatus';
+import { SkPage, Delayed } from './components/Skeleton';
 import AdminDashboard             from './views/AdminDashboard';
 import ParkingAttendantDashboard  from './views/ParkingAttendantDashboard';
 import EntranceAttendantDashboard from './views/EntranceAttendantDashboard';
@@ -61,7 +64,7 @@ function LoginScreen() {
         {/* Logo */}
         <div style={S.logoWrap}>
           <div style={S.logoCircle}>
-            <span style={{ fontSize: 36, lineHeight: 1 }}>🅿</span>
+            <SquareParking size={38} color="#fff" strokeWidth={2} aria-hidden="true" />
           </div>
           <div>
             <h1 style={S.title}>IUIU Smart Parking</h1>
@@ -77,7 +80,7 @@ function LoginScreen() {
           <div style={S.fieldGroup}>
             <label style={S.label}>Username</label>
             <div style={S.inputWrap}>
-              <span style={S.inputIcon}>👤</span>
+              <span style={S.inputIcon}><UserIcon size={18} color="#6b7280" aria-hidden="true" /></span>
               <input
                 style={S.input}
                 type="text"
@@ -94,7 +97,7 @@ function LoginScreen() {
           <div style={S.fieldGroup}>
             <label style={S.label}>Password</label>
             <div style={S.inputWrap}>
-              <span style={S.inputIcon}>🔒</span>
+              <span style={S.inputIcon}><Lock size={18} color="#6b7280" aria-hidden="true" /></span>
               <input
                 style={{ ...S.input, paddingRight: 44 }}
                 type={showPw ? 'text' : 'password'}
@@ -108,9 +111,10 @@ function LoginScreen() {
                 type="button"
                 onClick={() => setShowPw(p => !p)}
                 style={S.eyeBtn}
-                tabIndex={-1}
+                aria-label={showPw ? 'Hide password' : 'Show password'}
+                aria-pressed={showPw}
               >
-                {showPw ? '🙈' : '👁️'}
+                {showPw ? <EyeOff size={18} color="#6b7280" aria-hidden="true" /> : <Eye size={18} color="#6b7280" aria-hidden="true" />}
               </button>
             </div>
           </div>
@@ -127,9 +131,7 @@ function LoginScreen() {
             disabled={loading}
           >
             {loading ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
-                <span style={S.spinner} /> Signing in…
-              </span>
+'Signing in…'
             ) : 'Sign In →'}
           </button>
         </form>
@@ -142,7 +144,7 @@ function LoginScreen() {
           <div style={S.rolesGrid}>
             {ROLE_HINTS.map(r => (
               <div key={r.role} style={{ ...S.roleChip, borderColor: r.color + '40', background: r.color + '0a' }}>
-                <span style={{ fontSize: 14 }}>{r.icon}</span>
+                <UiIcon e={r.icon} size={16} />
                 <span style={{ fontSize: 10, color: r.color, fontWeight: 600 }}>{r.label}</span>
               </div>
             ))}
@@ -165,16 +167,8 @@ function RoleRouter() {
   const { user, isAuthenticated, isLoading, logout } = useAuth();
 
   if (isLoading) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column',
-                    alignItems: 'center', justifyContent: 'center',
-                    fontFamily: "'Inter', system-ui, sans-serif", background: '#f0fdf4' }}>
-        <div style={{ width: 48, height: 48, border: '4px solid #d1fae5',
-                      borderTopColor: '#16a34a', borderRadius: '50%',
-                      animation: 'spin 0.8s linear infinite' }} />
-        <p style={{ color: '#16a34a', marginTop: 16, fontWeight: 600 }}>Loading…</p>
-      </div>
-    );
+    // Verifying the saved session: show the shape of the app, not a spinner.
+    return <Delayed delay={250}><SkPage /></Delayed>;
   }
 
   if (!isAuthenticated) return <LoginScreen />;
@@ -215,7 +209,6 @@ export default function App() {
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: 'Inter', system-ui, sans-serif; }
-        @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes blob { 0%,100%{transform:translate(0,0) scale(1)} 33%{transform:translate(30px,-50px) scale(1.1)} 66%{transform:translate(-20px,20px) scale(0.9)} }
         @keyframes fadeIn { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
         input:focus { outline: none; border-color: #16a34a !important; box-shadow: 0 0 0 3px #dcfce7 !important; }
@@ -382,15 +375,6 @@ const S: Record<string, React.CSSProperties> = {
     letterSpacing: 0.3,
     transition: 'all 0.2s',
     boxShadow: '0 4px 16px rgba(22,163,74,0.4)',
-  },
-  spinner: {
-    display: 'inline-block',
-    width: 16,
-    height: 16,
-    border: '2px solid rgba(255,255,255,0.3)',
-    borderTopColor: '#fff',
-    borderRadius: '50%',
-    animation: 'spin 0.7s linear infinite',
   },
   rolesGrid: {
     display: 'grid',

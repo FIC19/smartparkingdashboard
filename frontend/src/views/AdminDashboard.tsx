@@ -3,6 +3,9 @@
  * Menu: Dashboard | Vehicle Categories | Slots & Gates | Vehicles Parked |
  *       Attendants | Pricing | Alerts | Audit Logs | System
  */
+import { useViewport, drawerStyle, DrawerBackdrop } from '../components/responsive';
+import { UiIcon, IconText } from '../components/Icon';
+import { Skeleton, SkHeading, SkStatCards, SkTable, SkChart, SkSlotGrid, Delayed, LoadError, useInitialLoad } from '../components/Skeleton';
 import { useLotWebSocket } from '../hooks/useWebSocket';
 import DeviceManagement from './DeviceManagement';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -76,12 +79,12 @@ function useToast() {
 // ── Stat Card ─────────────────────────────────────────────────────────────────
 function StatCard({icon,label,value,sub,color=C.primary}:{icon:string;label:string;value:string|number;sub?:string;color?:string}) {
   return (
-    <div style={{...card,display:'flex',flexDirection:'column',gap:6}}>
+    <div className="stat-card" style={{...card,display:'flex',flexDirection:'column',gap:6,minWidth:0}}>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-        <span style={{fontSize:28}}>{icon}</span>
+        <span style={{fontSize:28}} aria-hidden="true"><UiIcon e={icon} size={25} /></span>
         <div style={{background:color+'18',borderRadius:8,padding:'4px 10px',fontSize:10,fontWeight:700,color}}>LIVE</div>
       </div>
-      <div style={{fontSize:26,fontWeight:800,color:C.text}}>{value}</div>
+      <div className="stat-value" style={{fontSize:26,fontWeight:800,color:C.text,overflowWrap:'anywhere'}}>{value}</div>
       <div style={{fontSize:12,fontWeight:600,color:C.muted}}>{label}</div>
       {sub&&<div style={{fontSize:11,color:C.muted}}>{sub}</div>}
     </div>
@@ -94,16 +97,26 @@ function Badge({label,color='#16a34a',bg='#dcfce7'}:{label:string;color?:string;
 }
 
 // ── Loader ────────────────────────────────────────────────────────────────────
-function Loader() {
-  return <div style={{textAlign:'center',padding:40,color:C.muted}}><div style={{width:36,height:36,border:`3px solid ${C.border}`,borderTopColor:C.primary,borderRadius:'50%',animation:'spin .8s linear infinite',margin:'0 auto 12px'}}/>Loading…</div>;
+type LoaderKind='dashboard'|'cards'|'slots'|'table'|'users';
+function Loader({kind='table'}:{kind?:LoaderKind}) {
+  const head=<div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:20}}>
+    <div style={{flex:1,display:'flex',flexDirection:'column',gap:8}}><SkHeading/><Skeleton w="26%" h={10}/></div>
+    <Skeleton w={130} h={36} r={10}/></div>;
+  let body:React.ReactNode;
+  if(kind==='dashboard') body=<div style={{display:'flex',flexDirection:'column',gap:18}}><SkStatCards count={4}/><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:18}}><SkChart/><SkChart bars={6}/></div><SkTable rows={4} cols={5}/></div>;
+  else if(kind==='cards') body=<div style={{display:'flex',flexDirection:'column',gap:18}}><SkStatCards count={6}/><SkTable rows={5} cols={5}/></div>;
+  else if(kind==='slots') body=<div style={{display:'flex',flexDirection:'column',gap:18}}><SkSlotGrid count={6}/><SkTable rows={4} cols={6}/><SkTable rows={2} cols={4}/></div>;
+  else if(kind==='users') body=<div style={{display:'flex',flexDirection:'column',gap:18}}><SkStatCards count={3}/><SkTable rows={4} cols={6}/></div>;
+  else body=<SkTable rows={6} cols={5}/>;
+  return <Delayed><div role="status" aria-label="Loading">{head}{body}</div></Delayed>;
 }
 
 // ── Section Header ────────────────────────────────────────────────────────────
 function SectionHeader({title,sub,action}:{title:string;sub?:string;action?:React.ReactNode}) {
   return (
-    <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:24}}>
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',marginBottom:20,gap:12,flexWrap:'wrap'}}>
       <div>
-        <h2 style={{fontSize:22,fontWeight:800,color:C.text,margin:0}}>{title}</h2>
+        <h2 style={{fontSize:22,fontWeight:800,color:C.text,margin:0}}><IconText text={title} /></h2>
         {sub&&<p style={{fontSize:13,color:C.muted,margin:'4px 0 0'}}>{sub}</p>}
       </div>
       {action&&<div>{action}</div>}
@@ -122,7 +135,7 @@ function PieChart({data}:{data:Record<string,number>}) {
   const polar=(a:number,r=80)=>[100+r*Math.cos(a),100+r*Math.sin(a)];
   return (
     <div style={{display:'flex',gap:20,alignItems:'center',flexWrap:'wrap'}}>
-      <svg width="200" height="200" viewBox="0 0 200 200">
+      <svg width="100%" viewBox="0 0 200 200" style={{maxWidth:200,flexShrink:0}} role="img" aria-label="Vehicle type distribution">
         {slices.map(s=>{
           const [sx,sy]=polar(s.start); const [ex,ey]=polar(s.end);
           const large=s.frac>.5?1:0;
@@ -156,8 +169,8 @@ function BarChart({hours}:{hours:number[]}) {
   const H=120; const W=500; const bw=W/24;
   const now=new Date().getHours();
   return (
-    <div style={{overflowX:'auto'}}>
-      <svg width={W} height={H+30} style={{minWidth:W}}>
+    <div style={{width:'100%'}}>
+      <svg width="100%" viewBox={`0 0 ${W} ${H+30}`} preserveAspectRatio="none" style={{display:'block',height:H+30}} role="img" aria-label="Vehicles per hour">
         {hours.map((v,i)=>{
           const bh=(v/max)*H; const x=i*bw; const y=H-bh;
           const isNow=i===now;
@@ -183,7 +196,7 @@ function SlotGrid({slots}:{slots:ParkingSlot[]}) {
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(110px,1fr))',gap:10}}>
       {slots.map(s=>(
         <div key={s.id} style={{background:STATUS_COLOR[s.status]||'#f3f4f6',borderRadius:12,padding:'12px 10px',textAlign:'center',border:`2px solid ${STATUS_TEXT[s.status]||C.muted}30`}}>
-          <div style={{fontSize:20,marginBottom:4}}>{s.status==='occupied'?'🔴':s.status==='reserved'?'🟡':s.status==='maintenance'?'🔧':s.status==='unknown'?'❔':'🟢'}</div>
+          <div style={{height:22,marginBottom:4,display:'flex',alignItems:'center',justifyContent:'center',color:STATUS_TEXT[s.status]||C.muted}}><UiIcon e={s.status==='occupied'?'🔴':s.status==='reserved'?'🟡':s.status==='maintenance'?'🔧':s.status==='unknown'?'❔':'🟢'} size={20} /></div>
           <div style={{fontWeight:800,fontSize:15,color:C.text}}>{s.slot_number}</div>
           <div style={{fontSize:10,color:STATUS_TEXT[s.status]||C.muted,fontWeight:600,textTransform:'uppercase',marginTop:2}}>{s.status==='unknown'?'no live reading':s.status}</div>
           {s.status==='unknown'&&s.last_known_status&&<div style={{fontSize:9,color:C.muted,marginTop:2}}>last known: {s.last_known_status} (stale)</div>}
@@ -201,7 +214,7 @@ function Modal({title,onClose,children,width=480}:{title:string;onClose:()=>void
     <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,.5)',zIndex:2000,display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
       <div style={{background:'#fff',borderRadius:20,padding:28,width:'100%',maxWidth:width,maxHeight:'90vh',overflowY:'auto',boxShadow:'0 24px 64px rgba(0,0,0,.3)'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:20}}>
-          <h3 style={{margin:0,fontSize:18,fontWeight:800,color:C.text}}>{title}</h3>
+          <h3 style={{margin:0,fontSize:18,fontWeight:800,color:C.text}}><IconText text={title} /></h3>
           <button onClick={onClose} style={{background:'none',border:'none',fontSize:22,cursor:'pointer',color:C.muted}}>×</button>
         </div>
         {children}
@@ -268,7 +281,7 @@ function CreateLotPrompt({onCreated,showToast}:{onCreated:(lot:ParkingLot)=>void
 function DashboardSection({lot}:{lot:ParkingLot}) {
   const [analytics,setAnalytics]=useState<LotAnalytics|null>(null);
   const [tickets,setTickets]=useState<Ticket[]>([]);
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
 
   useEffect(()=>{
     Promise.all([
@@ -277,8 +290,8 @@ function DashboardSection({lot}:{lot:ParkingLot}) {
     ]).then(([a,t])=>{
       setAnalytics(a.data);
       setTickets(Array.isArray(t.data)?t.data:(t.data.results||[]));
-    }).finally(()=>setLoading(false));
-  },[lot.id]);
+    }).then(L.done,L.fail);
+  },[lot.id, L.attempt, L.done, L.fail]);
 
   // Also get today's tickets (both active and paid)
   const [todayTickets,setTodayTickets]=useState<Ticket[]>([]);
@@ -290,7 +303,8 @@ function DashboardSection({lot}:{lot:ParkingLot}) {
     });
   },[lot.id]);
 
-  if(loading) return <Loader/>;
+  if(loading)return <Loader kind="dashboard"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
   const a=analytics;
 
   return (
@@ -301,8 +315,8 @@ function DashboardSection({lot}:{lot:ParkingLot}) {
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(160px,1fr))',gap:16,marginBottom:28}}>
         <StatCard icon="🚗" label="Vehicles Today"  value={a?.tickets_today??0}/>
         <StatCard icon="💰" label="Revenue Today"   value={fmt(a?.revenue_today??0)} color={C.dark}/>
-        <StatCard icon="🟢" label="Available Slots" value={a?.vacant??0}  color={C.primary}/>
-        <StatCard icon="🔴" label="Occupied Slots"  value={a?.occupied??0} color={C.danger}/>
+        <StatCard icon="🟢" label="Available Slots" value={lot.sensors_online===false?'—':(a?.vacant??0)} sub={lot.sensors_online===false?`No live data · ${lot.total_capacity} slots`:undefined} color={C.primary}/>
+        <StatCard icon="🔴" label="Occupied Slots"  value={lot.sensors_online===false?'—':(a?.occupied??0)} sub={lot.sensors_online===false?'No live data':undefined} color={C.danger}/>
         <StatCard icon="🎫" label="Active Tickets"  value={a?.active_tickets??0} color={C.info}/>
         <StatCard icon="📅" label="Revenue (Week)"  value={fmt(a?.revenue_week??0)} color={C.warning}/>
       </div>
@@ -310,13 +324,13 @@ function DashboardSection({lot}:{lot:ParkingLot}) {
       {/* Charts row */}
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:20,marginBottom:28}}>
         <div style={card}>
-          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:16}}>🥧 Vehicle Type Distribution</div>
+          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:16}}><IconText text={"🥧 Vehicle Type Distribution"} /></div>
           {a?.by_vehicle_type&&Object.keys(a.by_vehicle_type).length>0
             ? <PieChart data={a.by_vehicle_type}/>
             : <div style={{color:C.muted,textAlign:'center',padding:40}}>No data yet</div>}
         </div>
         <div style={card}>
-          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:16}}>📈 Peak Hours (vehicles/hour)</div>
+          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:16}}><IconText text={"📈 Peak Hours (vehicles/hour)"} /></div>
           {a?.peak_hours ? <BarChart hours={a.peak_hours}/> : <div style={{color:C.muted,textAlign:'center',padding:40}}>No data yet</div>}
           <div style={{fontSize:11,color:C.muted,marginTop:8}}>Green bar = current hour</div>
         </div>
@@ -367,13 +381,13 @@ function DashboardSection({lot}:{lot:ParkingLot}) {
 function VehiclesSection({lot}:{lot:ParkingLot}) {
   const [tickets,setTickets]=useState<Ticket[]>([]);
   const [selected,setSelected]=useState<string>('');
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
 
   useEffect(()=>{
     ticketsAPI.list({lot:lot.id,page_size:'500'}).then(r=>{
       setTickets(Array.isArray(r.data)?r.data:(r.data.results||[]));
-    }).finally(()=>setLoading(false));
-  },[lot.id]);
+    }).then(L.done,L.fail);
+  },[lot.id, L.attempt, L.done, L.fail]);
 
   const today=new Date().toDateString();
   const todayT=tickets.filter(t=>new Date(t.entry_time).toDateString()===today);
@@ -381,7 +395,8 @@ function VehiclesSection({lot}:{lot:ParkingLot}) {
   const countByType=(type:string)=>todayT.filter(t=>t.vehicle_type===type);
   const filtered=selected?todayT.filter(t=>t.vehicle_type===selected):todayT;
 
-  if(loading) return <Loader/>;
+  if(loading)return <Loader kind="cards"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
   return (
     <div>
       <SectionHeader title="🚗 Vehicle Categories" sub="Types that entered today — counts and plates"/>
@@ -453,7 +468,7 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
   const [entrances,setEntrances]=useState<Entrance[]>([]);
   const [exits,setExits]=useState<Exit[]>([]);
   const [slotTypes,setSlotTypes]=useState<SlotType[]>([]);
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
   const [showSlotForm,setShowSlotForm]=useState(false);
   const [showEntForm,setShowEntForm]=useState(false);
   const [showExitForm,setShowExitForm]=useState(false);
@@ -477,10 +492,10 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
       setEntrances(Array.isArray(e.data)?e.data:(e.data.results||[]));
       setExits(Array.isArray(x.data)?x.data:(x.data.results||[]));
       setSlotTypes(Array.isArray(st.data)?st.data:(st.data.results||[]));
-    }).finally(()=>setLoading(false));
-  },[lot.id]);
+    }).then(L.done,L.fail);
+  },[L.done, L.fail, lot.id]);
 
-  useEffect(()=>{load();},[load]);
+  useEffect(()=>{load();},[load,L.attempt]);
 
   const createSlot=async()=>{
     try{
@@ -508,16 +523,17 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
     openGateWithFeedback(type,id,true).then(g=>showToast(g.message,g.ok?undefined:'error'));
   };
 
-  if(loading)return <Loader/>;
+  if(loading)return <Loader kind="slots"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
   return (
     <div>
       <SectionHeader title="🅿️ Slots & Gates" sub="Create and monitor parking slots, entrance and exit gates"/>
 
       {/* Slot grid visual */}
       <div style={{...card,marginBottom:20}}>
-        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16,flexWrap:'wrap',gap:8}}>
           <div style={{fontWeight:700,fontSize:15,color:C.text}}>Parking Slot Map ({slots.length} slots)</div>
-          <div style={{display:'flex',gap:10}}>
+          <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
             <span style={{display:'flex',alignItems:'center',gap:6,fontSize:12,color:C.muted}}><span style={{width:12,height:12,borderRadius:3,background:'#dcfce7',display:'inline-block'}}/>Vacant</span>
             <span style={{display:'flex',alignItems:'center',gap:6,fontSize:12,color:C.muted}}><span style={{width:12,height:12,borderRadius:3,background:'#fee2e2',display:'inline-block'}}/>Occupied</span>
             <span style={{display:'flex',alignItems:'center',gap:6,fontSize:12,color:C.muted}}><span style={{width:12,height:12,borderRadius:3,background:'#fef3c7',display:'inline-block'}}/>Reserved</span>
@@ -581,7 +597,7 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
                 <td style={{padding:'10px 12px',fontSize:12,color:C.muted}}>{e.camera_ip||'—'}</td>
                 <td style={{padding:'10px 12px'}}><Badge label={e.is_active?'Active':'Inactive'} color={e.is_active?C.primary:C.muted} bg={e.is_active?'#dcfce7':'#f3f4f6'}/></td>
                 <td style={{padding:'10px 12px',display:'flex',gap:8}}>
-                  <button onClick={()=>openGate('entrance',e.id)} style={{...btnP,padding:'5px 14px',fontSize:12,background:'#2563eb'}}>🔓 Open</button>
+                  <button onClick={()=>openGate('entrance',e.id)} style={{...btnP,padding:'5px 14px',fontSize:12,background:'#2563eb'}}><IconText text={"🔓 Open"} /></button>
                   <button onClick={async()=>{if(!confirm('Delete?'))return;await entrancesAPI.delete(e.id);showToast('Deleted');load();}} style={{...btnD,padding:'5px 12px',fontSize:12}}>Del</button>
                 </td>
               </tr>
@@ -610,7 +626,7 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
                 <td style={{padding:'10px 12px',fontSize:12,color:C.muted}}>{x.sensor_id||'—'}</td>
                 <td style={{padding:'10px 12px'}}><Badge label={x.is_active?'Active':'Inactive'} color={x.is_active?C.primary:C.muted} bg={x.is_active?'#dcfce7':'#f3f4f6'}/></td>
                 <td style={{padding:'10px 12px',display:'flex',gap:8}}>
-                  <button onClick={()=>openGate('exit',x.id)} style={{...btnP,padding:'5px 14px',fontSize:12,background:'#7c3aed'}}>🔓 Open</button>
+                  <button onClick={()=>openGate('exit',x.id)} style={{...btnP,padding:'5px 14px',fontSize:12,background:'#7c3aed'}}><IconText text={"🔓 Open"} /></button>
                   <button onClick={async()=>{if(!confirm('Delete?'))return;await exitsAPI.delete(x.id);showToast('Deleted');load();}} style={{...btnD,padding:'5px 12px',fontSize:12}}>Del</button>
                 </td>
               </tr>
@@ -669,7 +685,7 @@ function SlotsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'su
 function ParkedSection({lot}:{lot:ParkingLot}) {
   const [active,setActive]=useState<Ticket[]>([]);
   const [history,setHistory]=useState<Ticket[]>([]);
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
 
   useEffect(()=>{
     const today=new Date().toISOString().split('T')[0];
@@ -680,10 +696,11 @@ function ParkedSection({lot}:{lot:ParkingLot}) {
       setActive(Array.isArray(a.data)?a.data:(a.data.results||[]));
       const paid:Ticket[]=Array.isArray(h.data)?h.data:(h.data.results||[]);
       setHistory(paid.filter(t=>t.exit_time&&t.exit_time.startsWith(today)));
-    }).finally(()=>setLoading(false));
-  },[lot.id]);
+    }).then(L.done,L.fail);
+  },[lot.id, L.attempt, L.done, L.fail]);
 
-  if(loading)return <Loader/>;
+  if(loading)return <Loader kind="table"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
   return (
     <div>
       <SectionHeader title="🔍 Vehicles Parked" sub="Active vehicles inside and those who left today"/>
@@ -760,13 +777,14 @@ function ParkedSection({lot}:{lot:ParkingLot}) {
 // ─────────────────────────────────────────────────────────────────────────────
 function AttendantsSection({showToast}:{showToast:(m:string,t?:'success'|'error'|'info')=>void}) {
   const [users,setUsers]=useState<User[]>([]);
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
   const [showForm,setShowForm]=useState(false);
   const [editUser,setEditUser]=useState<User|null>(null);
   const [form,setForm]=useState({username:'',first_name:'',last_name:'',email:'',phone:'',role:'attendant',password:''});
 
-  const load=()=>{usersAPI.list().then(r=>{setUsers(Array.isArray(r.data)?r.data:(r.data.results||[]));}).finally(()=>setLoading(false));};
-  useEffect(()=>{load();},[]);
+  const {done:lDone,fail:lFail,attempt:lAttempt}=L;
+  const load=useCallback(()=>{usersAPI.list().then(r=>{setUsers(Array.isArray(r.data)?r.data:(r.data.results||[]));}).then(lDone,lFail);},[lDone,lFail]);
+  useEffect(()=>{load();},[load,lAttempt]);
 
   const openCreate=()=>{setForm({username:'',first_name:'',last_name:'',email:'',phone:'',role:'attendant',password:''});setEditUser(null);setShowForm(true);};
   const openEdit=(u:User)=>{setForm({username:u.username,first_name:u.first_name,last_name:u.last_name,email:u.email,phone:u.phone,role:u.role,password:''});setEditUser(u);setShowForm(true);};
@@ -787,7 +805,8 @@ function AttendantsSection({showToast}:{showToast:(m:string,t?:'success'|'error'
   };
 
   const roles=['entrance_attendant','exit_attendant','attendant'] as const;
-  if(loading)return <Loader/>;
+  if(loading)return <Loader kind="users"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
 
   return (
     <div>
@@ -804,7 +823,7 @@ function AttendantsSection({showToast}:{showToast:(m:string,t?:'success'|'error'
           const m=ROLE_META[role];
           return (
             <div key={role} style={{...card,borderTop:`3px solid ${m.color}`}}>
-              <div style={{fontSize:28,marginBottom:8}}>{m.icon}</div>
+              <div style={{fontSize:28,marginBottom:8}}><UiIcon e={m.icon} size={25} /></div>
               <div style={{fontWeight:700,fontSize:14,color:m.color,marginBottom:8}}>{m.label}</div>
               <ul style={{margin:0,paddingLeft:16,color:C.muted,fontSize:12}}>
                 {rights.map(r=><li key={r} style={{marginBottom:4}}>{r}</li>)}
@@ -825,7 +844,7 @@ function AttendantsSection({showToast}:{showToast:(m:string,t?:'success'|'error'
           <div key={role} style={{...card,marginBottom:16}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:14}}>
               <div style={{display:'flex',alignItems:'center',gap:10}}>
-                <span style={{fontSize:20}}>{m.icon}</span>
+                <span style={{fontSize:20}}><UiIcon e={m.icon} size={18} /></span>
                 <span style={{fontWeight:700,fontSize:14,color:m.color}}>{m.label}s</span>
                 <span style={{background:m.bg,color:m.color,borderRadius:20,padding:'2px 10px',fontSize:12,fontWeight:700}}>{roleUsers.length}</span>
               </div>
@@ -870,17 +889,17 @@ function AttendantsSection({showToast}:{showToast:(m:string,t?:'success'|'error'
           <Field label="Phone"><input style={inp} value={form.phone} onChange={e=>setForm(p=>({...p,phone:e.target.value}))} placeholder="+256..."/></Field>
           <Field label="Role">
             <select style={inp} value={form.role} onChange={e=>setForm(p=>({...p,role:e.target.value}))}>
-              <option value="admin">🛡️ Admin</option>
-              <option value="entrance_attendant">🚗 Entrance Attendant</option>
-              <option value="exit_attendant">🚪 Exit Attendant</option>
-              <option value="attendant">🅿️ Parking Attendant</option>
-              <option value="entrance_display">📺 Entrance Display</option>
-              <option value="exit_display">📺 Exit Display</option>
+              <option value="admin"><IconText text={"🛡️ Admin"} /></option>
+              <option value="entrance_attendant"><IconText text={"🚗 Entrance Attendant"} /></option>
+              <option value="exit_attendant"><IconText text={"🚪 Exit Attendant"} /></option>
+              <option value="attendant"><IconText text={"🅿️ Parking Attendant"} /></option>
+              <option value="entrance_display"><IconText text={"📺 Entrance Display"} /></option>
+              <option value="exit_display"><IconText text={"📺 Exit Display"} /></option>
             </select>
           </Field>
           {!editUser&&<Field label="Password"><input style={inp} type="password" value={form.password} onChange={e=>setForm(p=>({...p,password:e.target.value}))} placeholder="Min 6 characters"/></Field>}
           <div style={{background:ROLE_META[form.role]?.bg||'#f3f4f6',borderRadius:10,padding:'12px 14px',fontSize:13,color:ROLE_META[form.role]?.color||C.muted,marginBottom:16}}>
-            {ROLE_META[form.role]?.icon} <strong>{ROLE_META[form.role]?.label}</strong> — {ROLE_META[form.role]?.desc}
+            <UiIcon e={ROLE_META[form.role]?.icon} size={16} /> <strong>{ROLE_META[form.role]?.label}</strong> — {ROLE_META[form.role]?.desc}
           </div>
           <div style={{display:'flex',gap:10}}>
             <button onClick={save} style={btnP}>{editUser?'Save Changes':'Create Account'}</button>
@@ -897,13 +916,14 @@ function AttendantsSection({showToast}:{showToast:(m:string,t?:'success'|'error'
 // ─────────────────────────────────────────────────────────────────────────────
 function PricingSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'success'|'error'|'info')=>void}) {
   const [types,setTypes]=useState<SlotType[]>([]);
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
   const [showForm,setShowForm]=useState(false);
   const [editType,setEditType]=useState<SlotType|null>(null);
   const [form,setForm]=useState({name:'',vehicle_class:'car',hourly_rate:'',flat_rate:'0',daily_max_rate:'',grace_period_minutes:'15',color_hex:'#16a34a',description:''});
 
-  const load=()=>{slotTypesAPI.list().then(r=>{setTypes(Array.isArray(r.data)?r.data:(r.data.results||[]));}).finally(()=>setLoading(false));};
-  useEffect(()=>{load();},[]);
+  const {done:lDone,fail:lFail,attempt:lAttempt}=L;
+  const load=useCallback(()=>{slotTypesAPI.list().then(r=>{setTypes(Array.isArray(r.data)?r.data:(r.data.results||[]));}).then(lDone,lFail);},[lDone,lFail]);
+  useEffect(()=>{load();},[load,lAttempt]);
 
   const openCreate=()=>{setForm({name:'',vehicle_class:'car',hourly_rate:'',flat_rate:'0',daily_max_rate:'',grace_period_minutes:'15',color_hex:'#16a34a',description:''});setEditType(null);setShowForm(true);};
   const openEdit=(t:SlotType)=>{setForm({name:t.name,vehicle_class:t.vehicle_class,hourly_rate:String(t.hourly_rate),flat_rate:String(t.flat_rate),daily_max_rate:t.daily_max_rate!=null?String(t.daily_max_rate):'',grace_period_minutes:String(t.grace_period_minutes),color_hex:t.color_hex,description:t.description});setEditType(t);setShowForm(true);};
@@ -919,7 +939,8 @@ function PricingSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'
 
   const VCLASS_TYPES:Record<string,string[]> = {car:['car','van'],truck:['truck','bus'],cycle:['motorcycle','bicycle']};
 
-  if(loading)return <Loader/>;
+  if(loading)return <Loader kind="table"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
   return (
     <div>
       <SectionHeader title="💰 Pricing" sub="Set hourly rates per vehicle type — attendants see these rates automatically"
@@ -986,9 +1007,9 @@ function PricingSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'
           <Field label="Rate Name"><input style={inp} value={form.name} onChange={e=>setForm(p=>({...p,name:e.target.value}))} placeholder="e.g. Standard Car Rate"/></Field>
           <Field label="Vehicle Class">
             <select style={inp} value={form.vehicle_class} onChange={e=>setForm(p=>({...p,vehicle_class:e.target.value}))}>
-              <option value="car">🚗 Car / Van</option>
-              <option value="truck">🚛 Truck / Bus</option>
-              <option value="cycle">🏍️ Motorcycle / Bicycle</option>
+              <option value="car"><IconText text={"🚗 Car / Van"} /></option>
+              <option value="truck"><IconText text={"🚛 Truck / Bus"} /></option>
+              <option value="cycle"><IconText text={"🏍️ Motorcycle / Bicycle"} /></option>
             </select>
           </Field>
           <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
@@ -1014,10 +1035,10 @@ function PricingSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'
 // ─────────────────────────────────────────────────────────────────────────────
 function AlertsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'success'|'error'|'info')=>void}) {
   const [alerts,setAlerts]=useState<Alert[]>([]);
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
 
-  const load=()=>{alertsAPI.list({lot:lot.id,page_size:'100'}).then(r=>{setAlerts(Array.isArray(r.data)?r.data:(r.data.results||[]));}).finally(()=>setLoading(false));};
-  useEffect(()=>{load();},[lot.id]);
+  const load=()=>{alertsAPI.list({lot:lot.id,page_size:'100'}).then(r=>{setAlerts(Array.isArray(r.data)?r.data:(r.data.results||[]));}).then(L.done,L.fail);};
+  useEffect(()=>{load();},[lot.id,L.attempt]);
 
   const resolve=async(id:string)=>{
     try{await alertsAPI.resolve(id);showToast('Alert resolved');load();}catch{showToast('Failed','error');}
@@ -1031,7 +1052,8 @@ function AlertsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'s
     critical:{c:'#fff',bg:'#dc2626'},high:{c:'#fff',bg:'#d97706'},medium:{c:C.text,bg:'#fef3c7'},low:{c:C.text,bg:'#dcfce7'},
   };
 
-  if(loading)return <Loader/>;
+  if(loading)return <Loader kind="table"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
   return (
     <div>
       <SectionHeader title="🔔 Alerts" sub="System alerts including fire/smoke detector notifications"/>
@@ -1089,10 +1111,10 @@ function AlertsSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'s
 // ─────────────────────────────────────────────────────────────────────────────
 function AuditSection() {
   const [logs,setLogs]=useState<AuditLog[]>([]);
-  const [loading,setLoading]=useState(true);
+  const L=useInitialLoad();const loading=L.loading;
   const [search,setSearch]=useState('');
 
-  useEffect(()=>{auditAPI.list({page_size:'200'}).then(r=>{setLogs(Array.isArray(r.data)?r.data:(r.data.results||[]));}).finally(()=>setLoading(false));},[]);
+  useEffect(()=>{auditAPI.list({page_size:'200'}).then(r=>{setLogs(Array.isArray(r.data)?r.data:(r.data.results||[]));}).then(L.done,L.fail);},[L.attempt, L.done, L.fail]);
 
   const filtered=search?logs.filter(l=>l.username.toLowerCase().includes(search.toLowerCase())||l.action.toLowerCase().includes(search.toLowerCase())||l.detail.toLowerCase().includes(search.toLowerCase())):logs;
 
@@ -1102,7 +1124,8 @@ function AuditSection() {
     delete:{c:C.danger,bg:'#fee2e2'},gate_open:{c:'#7c3aed',bg:'#ede9fe'},
   };
 
-  if(loading)return <Loader/>;
+  if(loading)return <Loader kind="table"/>;
+  if(L.error)return <LoadError error={L.error} onRetry={L.retry}/>;
   return (
     <div>
       <SectionHeader title="📋 Audit Logs" sub="Full record of every action taken in the system"/>
@@ -1157,7 +1180,7 @@ function SystemSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'s
       <SectionHeader title="⚙️ System" sub="Manual overrides, lot info, and system settings"/>
       <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:20,marginBottom:24}}>
         <div style={card}>
-          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:14}}>🏢 Lot Information</div>
+          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:14}}><IconText text={"🏢 Lot Information"} /></div>
           {[['Name',lot.name],['Location',lot.location],['Total Capacity',lot.total_capacity],['Available',lot.available_slots],['Occupied',lot.occupied_slots],['Status',lot.is_full?'FULL':lot.sensors_online===false?'Sensors offline (no live readings)':'Available']].map(([k,v])=>(
             <div key={String(k)} style={{display:'flex',justifyContent:'space-between',padding:'8px 0',borderBottom:`1px solid ${C.border}`,fontSize:13}}>
               <span style={{color:C.muted}}>{k}</span>
@@ -1166,7 +1189,7 @@ function SystemSection({lot,showToast}:{lot:ParkingLot;showToast:(m:string,t?:'s
           ))}
         </div>
         <div style={card}>
-          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:14}}>🔧 Manual Slot Override</div>
+          <div style={{fontWeight:700,fontSize:15,color:C.text,marginBottom:14}}><IconText text={"🔧 Manual Slot Override"} /></div>
           <div style={{color:C.muted,fontSize:12,marginBottom:14}}>Force-set a slot's status (use for maintenance, reservations, or corrections)</div>
           <div style={{display:'flex',flexDirection:'column',gap:10}}>
             {slots.map(s=>(
@@ -1198,7 +1221,10 @@ interface Props { onLogout: () => void; }
 
 export default function AdminDashboard({ onLogout }: Props) {
   const [section, setSection] = useState<Sec>('dashboard');
-  const [collapsed, setCollapsed] = useState(false);
+  const vp = useViewport(); const mobile = vp.isMobile;
+  const [drawer, setDrawer] = useState(false);
+  const [collapsedPref, setCollapsed] = useState(() => window.innerWidth >= 768 && window.innerWidth < 1024);
+  const collapsed = mobile ? false : collapsedPref;
   const [lots, setLots] = useState<ParkingLot[]>([]);
   const [activeLot, setActiveLot] = useState<ParkingLot | null>(null);
   const { toastEl, show: showToast } = useToast();
@@ -1214,13 +1240,14 @@ export default function AdminDashboard({ onLogout }: Props) {
     },
   });
 
+  const lotsL = useInitialLoad();
   useEffect(() => {
     lotsAPI.list().then(r => {
       const list = Array.isArray(r.data) ? r.data : (r.data.results || []);
       setLots(list);
       if (list.length > 0) setActiveLot(list[0]);
-    });
-  }, []);
+    }).then(lotsL.done, lotsL.fail);
+  }, [lotsL.attempt, lotsL.done, lotsL.fail]);
 
   const unreadAlerts = 0; // could wire to WS later
 
@@ -1231,11 +1258,10 @@ export default function AdminDashboard({ onLogout }: Props) {
   };
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', fontFamily: "'Inter', system-ui, sans-serif", background: C.bg }}>
+    <div data-shell="admin" style={{ display: 'flex', minHeight: '100vh', fontFamily: "'Inter', system-ui, sans-serif", background: C.bg }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.8} }
         input:focus,select:focus { outline: none; border-color: #16a34a !important; box-shadow: 0 0 0 3px #dcfce7 !important; }
         button:hover:not(:disabled) { filter: brightness(1.07); }
@@ -1244,16 +1270,18 @@ export default function AdminDashboard({ onLogout }: Props) {
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
       `}</style>
 
-      {/* ── Sidebar ── */}
-      <aside style={{
+      {/* ── Sidebar (drawer on phones) ── */}
+      {mobile && drawer && <DrawerBackdrop onClose={() => setDrawer(false)} />}
+      <aside aria-label="Main navigation" style={{
         width: collapsed ? 64 : 240, flexShrink: 0, background: C.darkest,
         display: 'flex', flexDirection: 'column', transition: 'width .2s', position: 'sticky', top: 0, height: '100vh', overflowY: 'auto',
+        ...drawerStyle(mobile, drawer),
       }}>
         {/* Logo */}
         <div style={{ padding: collapsed ? '20px 16px' : '20px 20px', borderBottom: '1px solid rgba(255,255,255,.08)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ width: 36, height: 36, borderRadius: 10, background: C.primary, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <span style={{ fontSize: 18 }}>🅿</span>
+              <UiIcon e="🅿" size={22} color="#fff" />
             </div>
             {!collapsed && (
               <div>
@@ -1274,7 +1302,7 @@ export default function AdminDashboard({ onLogout }: Props) {
             </select>
             {activeLot && (
               <div style={{ fontSize: 10, color: 'rgba(255,255,255,.4)', marginTop: 6 }}>
-                {activeLot.available_slots} vacant · {activeLot.occupied_slots} occupied
+                {activeLot.sensors_online === false ? `No live data · ${activeLot.total_capacity} slots` : `${activeLot.available_slots} vacant · ${activeLot.occupied_slots} occupied`}
               </div>
             )}
           </div>
@@ -1285,7 +1313,7 @@ export default function AdminDashboard({ onLogout }: Props) {
           {NAV.map(item => {
             const active = section === item.id;
             return (
-              <button key={item.id} onClick={() => setSection(item.id)}
+              <button key={item.id} onClick={() => { setSection(item.id); setDrawer(false); }} aria-current={active ? 'page' : undefined} aria-label={item.label} title={collapsed ? item.label : undefined}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: collapsed ? '13px 16px' : '12px 18px',
                   background: active ? 'rgba(22,163,74,.25)' : 'transparent',
@@ -1294,7 +1322,7 @@ export default function AdminDashboard({ onLogout }: Props) {
                   cursor: 'pointer', textAlign: 'left', fontSize: 13, fontWeight: active ? 700 : 400,
                   transition: 'all .15s',
                 }}>
-                <span style={{ fontSize: 17, flexShrink: 0 }}>{item.icon}</span>
+                <span style={{ fontSize: 17, flexShrink: 0 }}><UiIcon e={item.icon} size={16} /></span>
                 {!collapsed && <span>{item.label}</span>}
                 {!collapsed && item.id === 'alerts' && unreadAlerts > 0 && (
                   <span style={{ marginLeft: 'auto', background: C.danger, color: '#fff', borderRadius: 10, padding: '1px 7px', fontSize: 10, fontWeight: 700 }}>{unreadAlerts}</span>
@@ -1306,14 +1334,14 @@ export default function AdminDashboard({ onLogout }: Props) {
 
         {/* Collapse toggle + logout */}
         <div style={{ padding: '12px 0', borderTop: '1px solid rgba(255,255,255,.08)' }}>
-          <button onClick={() => setCollapsed(c => !c)}
+          <button onClick={() => mobile ? setDrawer(false) : setCollapsed(c => !c)} aria-label={mobile ? 'Close navigation' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: collapsed ? '12px 16px' : '12px 18px', background: 'transparent', border: 'none', color: 'rgba(255,255,255,.5)', cursor: 'pointer', fontSize: 13 }}>
-            <span style={{ fontSize: 16 }}>{collapsed ? '→' : '←'}</span>
+            <UiIcon e={collapsed ? '▶' : '◀'} size={18} />
             {!collapsed && <span>Collapse</span>}
           </button>
-          <button onClick={onLogout}
+          <button onClick={onLogout} aria-label="Sign out"
             style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: collapsed ? '12px 16px' : '12px 18px', background: 'transparent', border: 'none', color: 'rgba(255,255,255,.5)', cursor: 'pointer', fontSize: 13 }}>
-            <span style={{ fontSize: 16 }}>🚪</span>
+            <UiIcon e="⬅" size={18} />
             {!collapsed && <span>Sign Out</span>}
           </button>
         </div>
@@ -1322,24 +1350,33 @@ export default function AdminDashboard({ onLogout }: Props) {
       {/* ── Main content ── */}
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         {/* Top bar */}
-        <div style={{ background: C.white, borderBottom: `1px solid ${C.border}`, padding: '14px 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, zIndex: 100 }}>
-          <div>
+        <div style={{ background: C.white, borderBottom: `1px solid ${C.border}`, padding: mobile ? '8px 12px' : '14px 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, position: 'sticky', top: 0, zIndex: 100, minHeight: mobile ? 56 : undefined }}>
+          {mobile && (
+            <button onClick={() => setDrawer(true)} aria-label="Open navigation menu" style={{ width: 44, height: 44, flexShrink: 0, border: `1px solid ${C.border}`, borderRadius: 10, background: '#fff', color: C.dark, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+            </button>
+          )}
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontWeight: 800, fontSize: 16, color: C.text }}>{SECTION_LABEL[section]}</div>
-            {activeLot && <div style={{ fontSize: 12, color: C.muted }}>{activeLot.name} — {activeLot.available_slots} vacant / {activeLot.total_capacity} total</div>}
+            {activeLot && <div style={{ fontSize: 12, color: C.muted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{activeLot.name} — {activeLot.sensors_online === false ? `${activeLot.total_capacity} slots · no live data` : `${activeLot.available_slots} vacant / ${activeLot.total_capacity} total`}</div>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {activeLot && (
-              <div style={{ background: activeLot.is_full ? '#fee2e2' : C.light, color: activeLot.is_full ? C.danger : C.primary, borderRadius: 8, padding: '5px 12px', fontSize: 12, fontWeight: 700 }}>
-                {activeLot.sensors_online === false ? '⚪ SENSORS OFFLINE' : activeLot.is_full ? '🔴 LOT FULL' : `🟢 ${activeLot.available_slots} VACANT`}
+              <div style={{ background: activeLot.is_full ? '#fee2e2' : C.light, color: activeLot.is_full ? C.danger : C.primary, borderRadius: 8, padding: mobile ? '5px 8px' : '5px 12px', fontSize: mobile ? 11 : 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                {activeLot.sensors_online === false ? (mobile ? '⚪ OFFLINE' : '⚪ SENSORS OFFLINE') : activeLot.is_full ? '🔴 LOT FULL' : `🟢 ${activeLot.available_slots} VACANT`}
               </div>
             )}
-            <div style={{ fontSize: 12, color: C.muted }}>{new Date().toLocaleDateString('en-UG', { dateStyle: 'full' })}</div>
+            {!mobile && <div style={{ fontSize: 12, color: C.muted }}>{new Date().toLocaleDateString('en-UG', { dateStyle: vp.isTablet ? 'medium' : 'full' })}</div>}
           </div>
         </div>
 
         {/* Content */}
-        <div style={{ flex: 1, padding: '28px 32px', overflowY: 'auto' }}>
-          {!activeLot ? (
+        <div style={{ flex: 1, padding: mobile ? '14px 12px 84px' : vp.isTablet ? '22px 20px' : '28px 32px', overflowY: 'auto', minWidth: 0 }}>
+          {lotsL.loading ? (
+            <Loader kind="dashboard"/>
+          ) : lotsL.error ? (
+            <LoadError error={lotsL.error} onRetry={lotsL.retry}/>
+          ) : !activeLot ? (
             <CreateLotPrompt onCreated={lot => { setLots([lot]); setActiveLot(lot); }} showToast={showToast} />
           ) : (
             <>

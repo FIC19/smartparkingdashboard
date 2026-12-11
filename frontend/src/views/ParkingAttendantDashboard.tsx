@@ -22,6 +22,9 @@ import {
   lotsAPI, slotsAPI, entrancesAPI, ticketsAPI,
 } from '../api/client';
 import EntranceDisplayScreen from './EntranceDisplayScreen';
+import { UiIcon, IconText } from '../components/Icon';
+import { useViewport, drawerStyle, DrawerBackdrop, MobileTopBar } from '../components/responsive';
+import { SkPage, SkDashboardContent, Delayed, LoadError, useInitialLoad } from '../components/Skeleton';
 import { useLotWebSocket } from '../hooks/useWebSocket';
 import { useAuth } from '../context/AuthContext';
 import type {
@@ -66,7 +69,7 @@ function SlotMiniGrid({ slots, onSelectSlot, selectedSlot }: {
         ].map(({ s, label, icon }) => (
           <span key={s} style={{ fontSize: 12, color: G.muted, display: 'flex', alignItems: 'center', gap: 4 }}>
             <span style={{ width: 10, height: 10, borderRadius: 2, background: color[s], display: 'inline-block' }} />
-            {icon} {label} ({slots.filter(sl => sl.status === s).length})
+            <UiIcon e={icon} size={14} /> {label} ({slots.some(sl => sl.status === 'unknown') ? '—' : slots.filter(sl => sl.status === s).length})
           </span>
         ))}
       </div>
@@ -144,7 +147,7 @@ function ScanTicketPanel({ lots, showToast }: {
       {/* Search bar */}
       <div style={{ background: G.white, border: `1.5px solid ${G.border}`, borderRadius: 14, padding: '20px 22px', marginBottom: 20 }}>
         <h3 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 800, color: G.dark }}>
-          🔍 Find a Vehicle
+          <IconText text={"🔍 Find a Vehicle"} />
         </h3>
         <p style={{ margin: '0 0 14px', fontSize: 13, color: G.muted }}>
           Use to locate a parked vehicle for its owner. Search by ticket number, license plate, or scan barcode.
@@ -169,7 +172,7 @@ function ScanTicketPanel({ lots, showToast }: {
           </button>
         </div>
         <p style={{ margin: '8px 0 0', fontSize: 11, color: G.muted }}>
-          🔔 Built-in / handheld barcode scanner — scan the ticket barcode directly into the field above
+          <IconText text={"🔔 Built-in / handheld barcode scanner — scan the ticket barcode directly into the field above"} />
         </p>
       </div>
 
@@ -328,7 +331,7 @@ function ParkVehiclePanel({
       <div>
         <div style={{ background: G.white, border: `1.5px solid ${G.border}`, borderRadius: 14, padding: '22px' }}>
           <h3 style={{ margin: '0 0 18px', fontSize: 15, fontWeight: 800, color: G.dark }}>
-            🚗 Record Parked Vehicle
+            <IconText text={"🚗 Record Parked Vehicle"} />
           </h3>
 
           <form onSubmit={handleSubmit}>
@@ -378,7 +381,7 @@ function ParkVehiclePanel({
             {selectedSlot && (
               <p style={{ margin: '0 0 10px', fontSize: 12, color: G.accent, fontWeight: 600 }}>
                 ✓ Selected from map: Slot {selectedSlot}
-                <button type="button" onClick={() => setSelectedSlot('')} style={{ marginLeft: 8, background: 'none', border: 'none', color: G.red, cursor: 'pointer', fontSize: 12 }}>✕ Clear</button>
+                <button type="button" onClick={() => setSelectedSlot('')} style={{ marginLeft: 8, background: 'none', border: 'none', color: G.red, cursor: 'pointer', fontSize: 12 }}><IconText text={"✕ Clear"} /></button>
               </p>
             )}
 
@@ -404,7 +407,7 @@ function ParkVehiclePanel({
 
             {lot?.is_full && !isExempt && (
               <div style={{ background: '#fef2f2', border: '1.5px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: G.red, fontWeight: 600 }}>
-                ⚠ Lot is FULL — no vacant slots available.
+                <IconText text={"⚠ Lot is FULL — no vacant slots available."} />
               </div>
             )}
 
@@ -443,7 +446,7 @@ function ParkVehiclePanel({
       <div>
         <div style={{ background: G.white, border: `1.5px solid ${G.border}`, borderRadius: 14, padding: '20px 22px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: G.dark }}>🅿 Slot Map</h3>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: G.dark }}><IconText text={"🅿 Slot Map"} /></h3>
             <span style={{ fontSize: 12, color: G.muted }}>
               {vacantSlots.length} available
             </span>
@@ -575,7 +578,7 @@ function LicensePlatesPanel({
           { label: 'Missing Plates',  count: tickets.filter(t => !t.license_plate).length, color: G.orange, icon: '⚠' },
         ].map(({ label, count, color, icon }) => (
           <div key={label} style={{ background: G.white, border: `1.5px solid ${color}30`, borderLeft: `5px solid ${color}`, borderRadius: 12, padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span style={{ fontSize: 22 }}>{icon}</span>
+            <span style={{ fontSize: 22 }}><UiIcon e={icon} size={20} /></span>
             <div>
               <p style={{ margin: 0, fontSize: 24, fontWeight: 900, color }}>{count}</p>
               <p style={{ margin: 0, fontSize: 12, color: G.muted, fontWeight: 600 }}>{label}</p>
@@ -587,17 +590,17 @@ function LicensePlatesPanel({
       {/* Mode toggle */}
       <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
         <button onClick={() => setBulkMode(false)} style={{ padding: '8px 18px', borderRadius: 8, border: `2px solid ${!bulkMode ? G.accent : G.border}`, background: !bulkMode ? `${G.accent}15` : G.white, cursor: 'pointer', fontWeight: 700, fontSize: 13, color: G.dark }}>
-          📋 View &amp; Edit Plates
+          <IconText text={"📋 View & Edit Plates"} />
         </button>
         <button onClick={() => setBulkMode(true)} style={{ padding: '8px 18px', borderRadius: 8, border: `2px solid ${bulkMode ? G.accent : G.border}`, background: bulkMode ? `${G.accent}15` : G.white, cursor: 'pointer', fontWeight: 700, fontSize: 13, color: G.dark }}>
-          📝 Bulk Record Plates
+          <IconText text={"📝 Bulk Record Plates"} />
         </button>
       </div>
 
       {/* ── BULK MODE ── */}
       {bulkMode && (
         <div style={{ background: G.white, border: `1.5px solid ${G.border}`, borderRadius: 14, padding: '22px' }}>
-          <h3 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 800, color: G.dark }}>📝 Bulk Plate Recording</h3>
+          <h3 style={{ margin: '0 0 8px', fontSize: 15, fontWeight: 800, color: G.dark }}><IconText text={"📝 Bulk Plate Recording"} /></h3>
           <p style={{ margin: '0 0 16px', fontSize: 13, color: G.muted }}>
             Walk the lot, note each vehicle's plate and slot number, then enter them here. The system will match each entry to the active ticket in that slot.
           </p>
@@ -728,7 +731,7 @@ function LicensePlatesPanel({
                               </div>
                             ) : (
                               <button onClick={() => startEdit(t.id, t.license_plate)} style={{ padding: '5px 10px', background: G.lighter, border: `1px solid ${G.border}`, borderRadius: 6, cursor: 'pointer', fontSize: 11, fontWeight: 600, color: G.dark }}>
-                                ✏ Edit
+                                <IconText text={"✏ Edit"} />
                               </button>
                             )}
                           </td>
@@ -780,9 +783,13 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
   const [slots,      setSlots]     = useState<ParkingSlot[]>([]);
   const [entrances,  setEntrances] = useState<Entrance[]>([]);
   const [tickets,    setTickets]   = useState<Ticket[]>([]);
-  const [loading,    setLoading]   = useState(true);
+  const L = useInitialLoad(); const loading = L.loading;
+  const D = useInitialLoad();   // first load of lot data (slots, gates, tickets)
   const [toast,      setToast]     = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const vp = useViewport(); const mobile = vp.isMobile;
+  const [drawer, setDrawer] = useState(false);
+  const [sidebarPref, setSidebarOpen] = useState(() => window.innerWidth >= 1024);
+  const sidebarOpen = mobile ? true : sidebarPref;   // the phone drawer always shows labels
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -796,8 +803,8 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
         setLots(res.data.results);
         if (res.data.results.length) setActiveLot(res.data.results[0]);
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .then(L.done, L.fail);
+  }, [L.attempt, L.done, L.fail]);
 
   // Load lot-specific data
   useEffect(() => {
@@ -811,8 +818,8 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
       setSlots(slotsRes.data.results);
       setEntrances(entRes.data.results);
       setTickets(ticketsRes.data.results);
-    });
-  }, [activeLot]);
+    }).then(D.done, D.fail);
+  }, [activeLot, D.attempt, D.done, D.fail]);
 
   // Real-time WebSocket
   useLotWebSocket(activeLot?.id ?? '', {
@@ -837,33 +844,41 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
   const parkedToday = tickets.length;
   const missingPlate = tickets.filter(t => !t.license_plate).length;
   const vacant      = slots.filter(s => s.status === 'vacant').length;
+  // Unknown (no live reading) must never be shown as 0 free.
+  const vacantShown: number | string = slots.some(s => s.status === 'unknown') ? '—' : vacant;
   const occupied    = slots.filter(s => s.status === 'occupied').length;
 
   if (loading) {
+    return <Delayed><SkPage sidebar={G.sidebar} bg={'#eef2ff'} /></Delayed>;
+  }
+  if (L.error) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: '#eef2ff', fontFamily: "'Inter', system-ui, sans-serif" }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ width: 48, height: 48, border: '4px solid #c7d2fe', borderTopColor: G.accent, borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto 16px' }} />
-          <p style={{ color: G.accent, fontWeight: 600 }}>Loading…</p>
-        </div>
+      <div style={{ minHeight: '100vh', background: '#eef2ff', padding: 24, fontFamily: "'Inter', system-ui, sans-serif", display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 720, margin: '0 auto' }}>
+        <LoadError error={L.error} onRetry={L.retry} />
+        <button onClick={onLogout} style={{ alignSelf: 'flex-start', background: 'none', border: '1.5px solid #9ca3af', borderRadius: 8, padding: '8px 16px', cursor: 'pointer', fontWeight: 600 }}><IconText text={"⬅ Sign Out"} /></button>
       </div>
     );
   }
 
+  // Until lot data has loaded once, the content area shows a skeleton (or an error).
+  const shownPage = activeLot && (D.loading || D.error) ? null : page;
+
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', fontFamily: "'Inter', system-ui, sans-serif", background: '#eef2ff' }}>
+    <div data-shell="staff" style={{ display: 'flex', minHeight: '100vh', fontFamily: "'Inter', system-ui, sans-serif", background: '#eef2ff' }}>
+      {mobile && drawer && <DrawerBackdrop onClose={() => setDrawer(false)} />}
 
       {/* ── SIDEBAR ──────────────────────────────────────────────────────── */}
-      <aside style={{
+      <aside aria-label="Main navigation" style={{
         width: sidebarOpen ? 220 : 60, background: G.sidebar,
         display: 'flex', flexDirection: 'column',
         position: 'sticky', top: 0, height: '100vh', flexShrink: 0,
         transition: 'width 0.2s', zIndex: 100, overflowY: 'auto',
+        ...drawerStyle(mobile, drawer),
       }}>
         {/* Logo */}
         <div style={{ padding: '18px 14px', borderBottom: '1px solid rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ width: 34, height: 34, borderRadius: 8, background: `linear-gradient(135deg, ${G.accent}, #3730a3)`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-            <span style={{ fontSize: 18 }}>🅿</span>
+            <UiIcon e="🅿" size={20} color="#fff" />
           </div>
           {sidebarOpen && (
             <div>
@@ -871,8 +886,8 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
               <p style={{ margin: 0, color: '#a5b4fc', fontSize: 10 }}>IUIU Smart Parking</p>
             </div>
           )}
-          <button onClick={() => setSidebarOpen(o => !o)} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#a5b4fc', cursor: 'pointer', fontSize: 14, padding: 2, flexShrink: 0 }}>
-            {sidebarOpen ? '◀' : '▶'}
+          <button onClick={() => mobile ? setDrawer(false) : setSidebarOpen(o => !o)} aria-label={mobile ? 'Close navigation' : sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'} style={{ marginLeft: 'auto', background: 'none', border: 'none', color: '#a5b4fc', cursor: 'pointer', fontSize: 14, padding: 2, flexShrink: 0 }}>
+            <UiIcon e={sidebarOpen ? '◀' : '▶'} size={18} />
           </button>
         </div>
 
@@ -896,11 +911,11 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
           <div style={{ padding: '10px 14px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
             <div style={{ display: 'flex', gap: 10 }}>
               <div style={{ textAlign: 'center', flex: 1 }}>
-                <p style={{ margin: 0, color: '#86efac', fontWeight: 900, fontSize: 18 }}>{vacant}</p>
+                <p style={{ margin: 0, color: '#86efac', fontWeight: 900, fontSize: 18 }}>{vacantShown}</p>
                 <p style={{ margin: 0, color: '#a5b4fc', fontSize: 9 }}>Free</p>
               </div>
               <div style={{ textAlign: 'center', flex: 1 }}>
-                <p style={{ margin: 0, color: '#fca5a5', fontWeight: 900, fontSize: 18 }}>{occupied}</p>
+                <p style={{ margin: 0, color: '#fca5a5', fontWeight: 900, fontSize: 18 }}>{vacantShown === '—' ? '—' : occupied}</p>
                 <p style={{ margin: 0, color: '#a5b4fc', fontSize: 9 }}>Taken</p>
               </div>
               {missingPlate > 0 && (
@@ -934,7 +949,7 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
         {/* Navigation */}
         <nav style={{ padding: '10px 8px', flex: 1 }}>
           {menuItems.map(item => (
-            <button key={item.key} onClick={() => setPage(item.key)} style={{
+            <button key={item.key} onClick={() => { setPage(item.key); setDrawer(false); }} aria-current={page === item.key ? 'page' : undefined} aria-label={item.label} title={sidebarOpen ? undefined : item.label} style={{
               display: 'flex', alignItems: 'center', gap: 10, width: '100%',
               padding: sidebarOpen ? '12px 12px' : '12px 0',
               justifyContent: sidebarOpen ? 'flex-start' : 'center',
@@ -944,7 +959,7 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
               fontWeight: page === item.key ? 700 : 400,
               fontSize: 13, transition: 'all 0.15s',
             }}>
-              <span style={{ fontSize: 20, flexShrink: 0 }}>{item.icon}</span>
+              <span style={{ fontSize: 20, flexShrink: 0 }}><UiIcon e={item.icon} size={18} /></span>
               {sidebarOpen && item.label}
               {/* Badge: missing plates warning */}
               {item.key === 'license_plates' && missingPlate > 0 && sidebarOpen && (
@@ -960,33 +975,40 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
 
         {/* Entrance Display button */}
         <div style={{ padding: '6px 10px 0' }}>
-          <button onClick={() => setShowDisplay(true)} style={{
+          <button onClick={() => setShowDisplay(true)} aria-label="View entrance screen" style={{
             width: '100%', padding: '10px',
             border: '1.5px solid #facc15', borderRadius: 8,
             background: 'rgba(250,204,21,0.08)', color: '#facc15',
             cursor: 'pointer', fontWeight: 700, fontSize: 12,
             display: 'flex', alignItems: 'center', justifyContent: sidebarOpen ? 'flex-start' : 'center', gap: 6,
           }}>
-            <span style={{ fontSize: 16 }}>📺</span>
+            <UiIcon e="📺" size={18} />
             {sidebarOpen && 'View Entrance Screen'}
           </button>
         </div>
 
         <div style={{ padding: '10px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-          <button onClick={onLogout} style={{ width: '100%', padding: '10px', border: '1.5px solid #818cf8', borderRadius: 8, background: 'transparent', color: '#818cf8', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}>
-            {sidebarOpen ? '⬅ Sign Out' : '⬅'}
+          <button onClick={onLogout} aria-label="Sign out" style={{ width: '100%', padding: '10px', border: '1.5px solid #818cf8', borderRadius: 8, background: 'transparent', color: '#818cf8', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}><UiIcon e="⬅" size={18} />{sidebarOpen && 'Sign Out'}</span>
           </button>
         </div>
       </aside>
 
       {/* ── MAIN CONTENT ─────────────────────────────────────────────────── */}
-      <main style={{ flex: 1, padding: '22px 24px', overflowY: 'auto' }}>
+      <main style={{ flex: 1, padding: mobile ? '0 12px 84px' : vp.isTablet ? '18px 18px' : '22px 24px', overflowY: 'auto', minWidth: 0 }}>
+        {mobile && (
+          <div style={{ margin: '0 -12px 14px' }}>
+            <MobileTopBar accent={'#3730a3'} onMenu={() => setDrawer(true)}
+              title={menuItems.find(m => m.key === page)?.label ?? ''}
+              subtitle={activeLot ? `${activeLot.name} · ${activeLot.sensors_online === false ? 'no live data' : `${activeLot.available_slots} free`}` : undefined} />
+          </div>
+        )}
 
         {/* Page header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22, flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: G.dark }}>
-              {menuItems.find(m => m.key === page)?.icon} {menuItems.find(m => m.key === page)?.label}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><UiIcon e={menuItems.find(m => m.key === page)?.icon} size={22} />{menuItems.find(m => m.key === page)?.label}</span>
             </h1>
             <p style={{ margin: '2px 0 0', fontSize: 12, color: G.muted }}>
               {activeLot?.name ?? 'No lot'} · {new Date().toLocaleDateString()}
@@ -1000,7 +1022,10 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
         </div>
 
         {/* ── DASHBOARD ─────────────────────────────────────────────── */}
-        {page === 'dashboard' && (
+        {activeLot && D.loading && <Delayed><SkDashboardContent /></Delayed>}
+        {activeLot && !!D.error && <LoadError error={D.error} onRetry={D.retry} />}
+
+        {shownPage === 'dashboard' && (
           <div>
             {/* Welcome card */}
             <div style={{ background: `linear-gradient(135deg, #3730a3, ${G.accent})`, borderRadius: 16, padding: '22px 26px', marginBottom: 24, color: '#fff' }}>
@@ -1014,7 +1039,7 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
                 {[
                   { label: 'Vehicles today',  value: parkedToday },
                   { label: 'Currently inside',value: activeNow },
-                  { label: 'Free slots',       value: vacant },
+                  { label: 'Free slots',       value: vacantShown },
                   { label: 'Missing plates',   value: missingPlate },
                 ].map(({ label, value }) => (
                   <div key={label}>
@@ -1028,7 +1053,7 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
             {/* Slot grid */}
             <div style={{ background: '#fff', border: `1.5px solid ${G.border}`, borderRadius: 14, padding: '20px 22px', marginBottom: 20 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: G.dark }}>🅿 Slot Map</h3>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800, color: G.dark }}><IconText text={"🅿 Slot Map"} /></h3>
                 <span style={{ fontSize: 12, color: G.muted }}>{slots.length} total</span>
               </div>
               <SlotMiniGrid slots={slots} />
@@ -1065,7 +1090,7 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
                   display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
                   boxShadow: `0 4px 16px ${bg}40`,
                 }}>
-                  <span style={{ fontSize: 30 }}>{icon}</span>
+                  <span style={{ fontSize: 30 }}><UiIcon e={icon} size={26} /></span>
                   {label}
                 </button>
               ))}
@@ -1074,12 +1099,12 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
         )}
 
         {/* ── SCAN TICKET ──────────────────────────────────────────── */}
-        {page === 'scan_ticket' && (
+        {shownPage === 'scan_ticket' && (
           <ScanTicketPanel lots={lots} showToast={showToast} />
         )}
 
         {/* ── PARK VEHICLE ─────────────────────────────────────────── */}
-        {page === 'park_vehicle' && (
+        {shownPage === 'park_vehicle' && (
           <ParkVehiclePanel
             lot={activeLot}
             slots={slots}
@@ -1090,7 +1115,7 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
         )}
 
         {/* ── LICENSE PLATES ───────────────────────────────────────── */}
-        {page === 'license_plates' && (
+        {shownPage === 'license_plates' && (
           <LicensePlatesPanel
             tickets={tickets}
             lots={lots}
@@ -1111,7 +1136,6 @@ export default function ParkingAttendantDashboard({ onLogout }: Props) {
       )}
 
       <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
         * { box-sizing: border-box; }
         select, input, button, textarea { font-family: inherit; }
       `}</style>

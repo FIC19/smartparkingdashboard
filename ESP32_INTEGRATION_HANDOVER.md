@@ -38,7 +38,8 @@ Dashboard rules of thumb:
 | Device login | `esp32@iuiupark.app` (password only in `secrets.h` / with the project owner) |
 | Firmware | `firmware/iuiu_smart_parking_firebase/iuiu_smart_parking_firebase.ino` (v2.1.0) |
 | Root CAs | `firmware/iuiu_smart_parking_firebase/firebase_roots.h` (GTS Root R1/R4 + GlobalSign, verified 10 Dec against live chains) |
-| Deployed frontend | _to be filled in after the approved Vercel deployment_ |
+| Deployed frontend | https://iuiuparking.obitatech.com (Vercel `dpl_7t4rWoGsHmmoEp6RWV6hiDMC9cky`) — dashboards show "No live data" and keep the 6-slot total until the ESP32 heartbeats |
+| Hardware available | 13 Dec 2026 — nothing has been flashed or physically tested yet; the live site correctly reports "ESP32: OFFLINE · never connected" |
 
 ## 3. Toolchain (to install on 13 Dec — requires approval)
 

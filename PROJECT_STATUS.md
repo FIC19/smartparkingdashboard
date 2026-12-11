@@ -18,7 +18,7 @@ Vercel (React/Vite frontend) → Firebase Auth + Firestore (business data) + Rea
 ## Done this session
 | | Item |
 |---|---|
-| ✅ | Role-based **Firestore rules** + **RTDB rules** (`firestore.rules`, `database.rules.json` via `scripts/build-database-rules.mjs`) — **74/74 emulator tests pass** (`firebase-tests/rules.test.mjs`) |
+| ✅ | Role-based **Firestore rules** + **RTDB rules** (`firestore.rules`, `database.rules.json` via `scripts/build-database-rules.mjs`) — **75/75 emulator tests pass** (`firebase-tests/rules.test.mjs`) |
 | ✅ | Hardware-offline behaviour: Firebase vs ESP32 status pill; 15 s heartbeat window; slots `unknown` + stale last-known value; lot never shown full/free from missing data; display shows “NO LIVE DATA”; gate actions refused when offline with honest messages |
 | ✅ | Command queue with 20 s expiry, at-most-once execution, ESP32 acknowledgements (`done/expired/rejected`) |
 | ✅ | Bug fixes: cash checkout failed (`undefined` field); admin user creation logged admin out; analytics counted unknown slots as available; misleading “Gate opened” toasts; device lot shown “Unassigned” |
@@ -30,22 +30,35 @@ Vercel (React/Vite frontend) → Firebase Auth + Firestore (business data) + Rea
 | ✅ | Read-only backup: `C:\Users\ALLANTOMMY\smart_parking_backups\2026-12-10-pre-rules\` (contains legacy plaintext passwords — keep local, delete after cleanup) |
 | ✅ | Rollback copies of live rules: `rules-rollback/` |
 
-## ⏸ Awaiting approval (in this order)
-1. **RTDB bootstrap** (live write, additive): create `staff/{uid}` for the 5 staff and `device_accounts/{esp32 uid} = parking_esp32`. File: `scripts/rtdb-bootstrap.mjs` → `firebase database:update / rtdb-bootstrap.json`.
-2. **Deploy rules**: `firebase deploy --only firestore:rules,firestore:indexes,database --project iuiu-smart-parking`. Removes the admin bootstrap rule.
-   *Rollback:* copy files from `rules-rollback/` back and redeploy (≈1 min).
-3. **Commit + push** to `main` (excluding `memory/`, secrets).
-4. **Vercel**: authorise the Vercel connector for team scope (link will be provided), connect repo, deploy; then add the Vercel domain to Firebase Auth → Settings → Authorized domains.
-5. **Legacy cleanup** (separate approval): delete RTDB `users/` plaintext passwords after confirming the backup; rotate those passwords if reused anywhere.
+## Production (live since 10 Dec 2026)
+| Item | Value |
+|---|---|
+| URL | https://iuiuparking.obitatech.com (also https://smartparkingdashboard.vercel.app) |
+| Vercel | team `fic19s-projects`, project `smartparkingdashboard`, Git-linked to `FIC19/smartparkingdashboard` `main` (push to main = production deploy) |
+| Live deployment | `dpl_7t4rWoGsHmmoEp6RWV6hiDMC9cky` (commit `c91cc0b`); rollback target `dpl_CpePRTfppDZjLhoYYQwKWSAAH7ZB` (`cb462ea`) |
+| DNS (Namecheap) | `CNAME iuiuparking → <vercel-dns target>`, `TXT _vercel` verification — no other obitatech.com records touched |
+| TLS | Let's Encrypt, CN=iuiuparking.obitatech.com, valid to 10 Mar 2027; HTTP→HTTPS 308; HSTS on |
+| Security | Role-based Firestore + RTDB rules deployed; legacy RTDB `users/` (plaintext passwords) now denied to everyone; unauthenticated probes denied; staff passwords rotated |
 
-## ☐ Outstanding
-* Hardware integration & acceptance — see `ESP32_INTEGRATION_HANDOVER.md` (needs Arduino IDE + esp32 core install — approval).
-* Mobile layout check on a real phone (window resize was not possible in the test browser).
-* Lint: `npm run lint` fails — ESLint is not installed/configured in `frontend/` (pre-existing).
-* Bundle size warning (1.29 MB JS) — consider code splitting later.
-* Vehicle-type pricing: `calculated_fee` on tickets is 0 at issue; exit fee logic not reviewed in depth.
-* Migration of legacy RTDB business records into Firestore (decide whether needed).
-* ✅ Staff passwords rotated to unique values (10 Dec 2026, confirmed by owner).
+## Responsive UI, icons + skeleton loaders (released 11 Dec 2026 — university prototype)
+* Skeleton loaders replace every spinner (`components/Skeleton.tsx`); shown only after 180 ms; real error state with *Try again*; no false zeros ("—" / "No live data · 6 slots"); reduced-motion respected. Action buttons keep text progress ("Signing in…").
+* Responsive layer (`components/responsive.tsx`): phone (<768) hamburger + drawer (closes on navigation / Esc / backdrop, includes account + Sign Out); tablet (768–1023) icon sidebar, expandable; desktop unchanged. Stat cards 2-up on phones, 1-up below 360 px; tables scroll inside their card; charts scale to width; 16 px inputs; 44 px menu targets; visible focus ring.
+* Connection pill is a compact "● DB ● ESP32" button on phones (tap for details); full text on desktop.
+* Public entrance panel: fixed 100vw overflow; unknown count shown as "?" + "Live availability unknown · 6 spaces".
+* Verified in a desktop browser (viewport emulation, emulator data) at 320/360/390/412/480/768/1024/1280/1440/1920 for all 5 roles and every menu page: **0 pages with horizontal page scroll** (138 page checks). Landscape 740×360 checked. **Not yet checked on a physical phone.**
+* Lucide icon set (`components/Icon.tsx`) replaces emoji UI icons; status colours kept; icon-only buttons labelled.
+* Lint: the 14 warnings added by the skeleton work were fixed; 17 older non-blocking warnings remain (deliberately left).
+* Accepted by the owner from preview `dpl_AgAbnK5mgvasaXXhLBrsuKJzAyrc`; released to production — see *Final deployment* below.
+
+## Local network note (DNS)
+The Wi-Fi gateway's DNS (192.168.158.202, phone-hotspot/carrier) returns NXDOMAIN for `*.vercel.app` and the custom domain while public resolvers answer correctly. This PC's Wi-Fi adapter now uses Cloudflare 1.1.1.1/1.0.0.1 with DoH. Rollback (admin PowerShell): `Set-DnsClientServerAddress -InterfaceAlias 'Wi-Fi' -ResetServerAddresses`. Other users on the same carrier resolver may also fail to reach the site; long-term options are listed in the final report.
+
+## ☐ Outstanding — resume 13 Dec 2026 (development frozen until then)
+1. **Owner:** add `iuiuparking.obitatech.com` to Firebase Auth → Settings → Authorized domains (if not yet done).
+2. **Owner:** log in on production with all 5 roles (real passwords entered by the owner).
+3. **ESP32 (13 Dec):** install toolchain (approval), create `secrets.h`, flash firmware v2.1, run the acceptance tests in `ESP32_INTEGRATION_HANDOVER.md` §8; confirm the dashboards switch from "No live data" to live slot readings and gate commands round-trip.
+4. Physical phone / POS check of the responsive layout (only browser emulation so far).
+5. Later / optional: 17 non-blocking lint warnings, bundle size (1.34 MB JS), vehicle-type pricing review, legacy RTDB data migration decision.
 
 ## How to test locally (no live data touched)
 ```

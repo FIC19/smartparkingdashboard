@@ -19,7 +19,9 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { UiIcon, IconText } from '../components/Icon';
 import { lotsAPI, slotsAPI, ticketsAPI }                  from '../api/client';
+import { Skeleton, SkSlotGrid, Delayed } from '../components/Skeleton';
 import { useLotWebSocket }                                 from '../hooks/useWebSocket';
 import type { ParkingLot, ParkingSlot, Ticket }           from '../types';
 
@@ -135,7 +137,7 @@ function AnnouncementOverlay({ ann, onDismiss }: { ann: Announcement; onDismiss:
 
       {ann.type === 'scanning' && (
         <>
-          <div style={{ width: 80, height: 80, borderRadius: '50%', border: `6px solid ${D.green}`, borderTopColor: 'transparent', animation: 'spin 0.8s linear infinite', marginBottom: 32 }} />
+          <div style={{ width: 80, height: 80, borderRadius: '50%', border: `6px solid ${D.green}`, borderTopColor: D.green, animation: 'pulseRing 1.6s ease-in-out infinite', marginBottom: 32 }} />
           <p style={{ margin: 0, fontSize: 48, fontWeight: 900, color: D.sub }}>Scanning Vehicle…</p>
           <p style={{ margin: '16px 0 0', fontSize: 22, color: D.muted }}>Please wait at the gate</p>
         </>
@@ -188,8 +190,9 @@ function AnnouncementOverlay({ ann, onDismiss }: { ann: Announcement; onDismiss:
 // ── Seamless Ticker ───────────────────────────────────────────────────────────
 // Text is doubled; animation moves it left by exactly 50% of its total width
 // so the second copy seamlessly replaces the first — no gap, no jump.
-function Ticker({ lotName, available, total }: { lotName: string; available: number; total: number }) {
-  const msg = `  🅿  Welcome to IUIU Smart Parking  ·  ${lotName}  ·  ${available} of ${total} spaces available  ·  Please collect your ticket at the gate  ·  Drive safely  ·  Karibu IUIU Smart Parking  `;
+function Ticker({ lotName, available, total }: { lotName: string; available: number | null; total: number }) {
+  const avail = available === null ? `${total} spaces · live availability unknown` : `${available} of ${total} spaces available`;
+  const msg = `  🅿  Welcome to IUIU Smart Parking  ·  ${lotName}  ·  ${avail}  ·  Please collect your ticket at the gate  ·  Drive safely  ·  Karibu IUIU Smart Parking  `;
   return (
     <div style={{ overflow: 'hidden', background: D.accent, height: 42, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
       <span style={{
@@ -354,7 +357,10 @@ export default function EntranceDisplayScreen({ onClose }: Props) {
   const reserved   = slots.filter(s => s.status === 'reserved').length;
   const total      = slots.length;
   const pctFull    = total > 0 ? Math.round((occupied + reserved) / total * 100) : 0;
-  const isFull     = activeLot?.is_full ?? false;
+  const unknown    = slots.filter(s => s.status === 'unknown').length;
+  // Without live readings we must not claim either "free" or "full".
+  const noLive     = total > 0 && unknown > 0 && vacant === 0;
+  const isFull     = !noLive && (activeLot?.is_full ?? false);
 
   // ─────────────────────────────────────────────────────────────────────────
   // RENDER
@@ -362,12 +368,18 @@ export default function EntranceDisplayScreen({ onClose }: Props) {
 
   if (loading) {
     return (
-      <div style={{ position: 'fixed', inset: 0, background: D.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, fontFamily: "'Inter', system-ui, sans-serif" }}>
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ width: 64, height: 64, borderRadius: '50%', border: `5px solid #1f2937`, borderTopColor: D.green, animation: 'spin 0.8s linear infinite', margin: '0 auto 24px' }} />
-          <p style={{ color: D.sub, fontSize: 20, margin: 0 }}>Loading display…</p>
-        </div>
+      <div role="status" aria-label="Loading display" style={{ position: 'fixed', inset: 0, background: D.bg, zIndex: 200, fontFamily: "'Inter', system-ui, sans-serif", display: 'flex', flexDirection: 'column', gap: 18, padding: 24 }}>
+        <Delayed>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+            <Skeleton tone="dark" w="30%" h={28} r={8} /><Skeleton tone="dark" w={140} h={28} r={14} />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,2fr) minmax(0,1fr)', gap: 18 }}>
+            <SkSlotGrid tone="dark" count={6} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <Skeleton tone="dark" h={150} r={16} /><Skeleton tone="dark" h={44} r={10} /><Skeleton tone="dark" h={44} r={10} /><Skeleton tone="dark" h={44} r={10} />
+            </div>
+          </div>
+        </Delayed>
       </div>
     );
   }
@@ -471,24 +483,27 @@ export default function EntranceDisplayScreen({ onClose }: Props) {
             border: `2px solid ${isFull ? D.red : D.green}30`,
           }}>
             <p style={{ margin: 0, fontSize: 11, fontWeight: 700, color: D.sub, letterSpacing: 3, textTransform: 'uppercase' }}>
-              {isFull ? '⛔ LOT FULL' : '✅ SPACES AVAILABLE'}
+              {noLive ? '⚪ NO LIVE DATA' : isFull ? '⛔ LOT FULL' : '✅ SPACES AVAILABLE'}
             </p>
             <p style={{
               margin: '4px 0 0',
               fontSize: 96, fontWeight: 900, lineHeight: 1,
-              color: isFull ? D.red : D.green,
-              textShadow: `0 0 40px ${isFull ? D.red : D.green}90`,
+              color: noLive ? D.sub : isFull ? D.red : D.green,
+              textShadow: noLive ? 'none' : `0 0 40px ${isFull ? D.red : D.green}90`,
             }}>
-              {vacant}
+              {noLive ? '?' : vacant}
             </p>
-            <p style={{ margin: '2px 0 0', fontSize: 13, color: D.sub }}>of {total} total slots</p>
+            <p style={{ margin: '2px 0 0', fontSize: 13, color: D.sub }}>
+              {noLive ? `Availability unknown · ${total} slots in this lot` : `of ${total} total slots`}
+            </p>
           </div>
 
           {/* Stat rows */}
           {[
-            { label: 'Occupied',  value: occupied, color: D.red,    icon: '🚗' },
-            { label: 'Reserved',  value: reserved, color: D.orange, icon: '◆'  },
-            { label: 'Available', value: vacant,   color: D.green,  icon: '✅'  },
+            { label: 'Occupied',  value: noLive ? '—' : occupied, color: D.red,    icon: '🚗' },
+            { label: 'Reserved',  value: noLive ? '—' : reserved, color: D.orange, icon: '◆'  },
+            { label: 'Available', value: noLive ? '—' : vacant, color: D.green, icon: '✅' },
+            ...(unknown > 0 ? [{ label: 'No live reading', value: unknown, color: D.sub, icon: '?' }] : []),
           ].map(({ label, value, color, icon }) => (
             <div key={label} style={{
               flexShrink: 0,
@@ -496,7 +511,7 @@ export default function EntranceDisplayScreen({ onClose }: Props) {
               padding: '10px 14px',
               background: `${color}0d`, borderRadius: 10, border: `1px solid ${color}25`,
             }}>
-              <span style={{ fontSize: 14, color: D.sub, fontWeight: 600 }}>{icon} {label}</span>
+              <span style={{ fontSize: 14, color: D.sub, fontWeight: 600 }}><UiIcon e={icon} size={16} /> {label}</span>
               <span style={{ fontSize: 26, fontWeight: 900, color }}>{value}</span>
             </div>
           ))}
@@ -538,7 +553,7 @@ export default function EntranceDisplayScreen({ onClose }: Props) {
           {/* Grid header */}
           <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: D.text }}>🅿 Parking Slot Map</h2>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: D.text }}><IconText text={"🅿 Parking Slot Map"} /></h2>
               <p style={{ margin: '2px 0 0', fontSize: 11, color: D.sub }}>
                 Live — updates automatically when vehicles enter or exit
               </p>
@@ -587,13 +602,14 @@ export default function EntranceDisplayScreen({ onClose }: Props) {
       {/* ── TICKER — fixed height, seamless loop, never scrolls ─────────── */}
       <Ticker
         lotName={activeLot?.name ?? 'IUIU Parking'}
-        available={vacant}
+        available={noLive ? null : vacant}
         total={total}
       />
 
       {/* ── CSS ─────────────────────────────────────────────────────────── */}
       <style>{`
-        @keyframes spin       { to { transform: rotate(360deg); } }
+        @keyframes pulseRing  { 0%,100% { opacity: .35; transform: scale(.92); } 50% { opacity: 1; transform: scale(1); } }
+        @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; } }
         @keyframes fadeIn     { from { opacity: 0; } to { opacity: 1; } }
         @keyframes slideUp    { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes pulse      { from { transform: scale(1); } to { transform: scale(1.08); } }

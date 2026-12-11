@@ -41,7 +41,6 @@ export const GLOBAL_CSS = `
   * { box-sizing: border-box; }
   body { margin: 0; background: ${C.bg}; }
   button, input, select { font-family: inherit; }
-  @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes fadeUp {
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: translateY(0); }

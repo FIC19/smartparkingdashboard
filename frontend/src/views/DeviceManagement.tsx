@@ -5,7 +5,9 @@
  * status, heartbeat timestamps, firmware version, and event log.
  * Updates in real-time via the /ws/devices/ WebSocket.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { IconText } from '../components/Icon';
+import { SkDeviceCards, Delayed, LoadError } from '../components/Skeleton';
 import { devicesAPI, esp32API } from '../api/client';
 import { useDeviceWebSocket } from '../hooks/useDeviceWebSocket';
 import type { Device, ParkingLot, SensorEvent } from '../types';
@@ -52,6 +54,8 @@ export default function DeviceManagement({ lots, showToast }: Props) {
   const [devices,   setDevices]   = useState<Device[]>([]);
   const [events,    setEvents]    = useState<SensorEvent[]>([]);
   const [loading,   setLoading]   = useState(true);
+  const [loadErr, setLoadErr] = useState<unknown>(null);
+  const loadedOnce = useRef(false);
   const [showForm,  setShowForm]  = useState(false);
   const [editDevice, setEditDevice] = useState<Device | null>(null);
   const [activeTab, setActiveTab] = useState<'devices' | 'events'>('devices');
@@ -69,8 +73,11 @@ export default function DeviceManagement({ lots, showToast }: Props) {
       const arr = Array.isArray(res.data) ? res.data :
                   (res.data as any)?.results ?? [];
       setDevices(arr);
+      setLoadErr(null);
+      loadedOnce.current = true;
     } catch (e) {
       console.error('Device load failed', e);
+      if (!loadedOnce.current) setLoadErr(e);   // keep existing cards on a failed refresh
     } finally {
       setLoading(false);
     }
@@ -157,7 +164,7 @@ export default function DeviceManagement({ lots, showToast }: Props) {
       {/* Header */}
       <div style={S.pageHeader}>
         <div>
-          <h2 style={S.pageTitle}>📡 Device Management</h2>
+          <h2 style={S.pageTitle}><IconText text={"📡 Device Management"} /></h2>
           <p style={S.pageSub}>ESP32 hardware controllers connected to this system</p>
         </div>
         <button style={S.addBtn} onClick={() => { setEditDevice(null); setShowForm(true); }}>
@@ -202,7 +209,9 @@ export default function DeviceManagement({ lots, showToast }: Props) {
       {/* Devices tab */}
       {activeTab === 'devices' && (
         loading ? (
-          <div style={S.loading}>Loading devices…</div>
+          <Delayed><SkDeviceCards count={2} /></Delayed>
+        ) : loadErr ? (
+          <LoadError error={loadErr} onRetry={() => { setLoading(true); loadDevices(); }} />
         ) : devices.length === 0 ? (
           <div style={S.empty}>
             <div style={{ fontSize: 48, marginBottom: 12 }}>📡</div>
@@ -356,14 +365,14 @@ function DeviceCard({
             style={{ ...S.actionBtn, background: '#dcfce7', color: '#166534' }}
             onClick={() => onOpenGate(device)}
           >
-            🚪 Open Gate
+            <IconText text={"🚪 Open Gate"} />
           </button>
         )}
         <button
           style={{ ...S.actionBtn, background: '#eff6ff', color: '#1d4ed8' }}
           onClick={() => onSendLCD(device.device_id)}
         >
-          💬 LCD
+          <IconText text={"💬 LCD"} />
         </button>
         <button
           style={{ ...S.actionBtn, background: '#fef2f2', color: G.danger }}

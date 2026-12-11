@@ -5,7 +5,9 @@
  * Auto-polls the lot status every 5 seconds via WebSocket + REST fallback.
  */
 import React, { useState, useEffect, useRef } from 'react';
+import { IconText } from '../components/Icon';
 import { lotsAPI } from '../api/client';
+import { Skeleton, Delayed } from '../components/Skeleton';
 import { useLotWebSocket } from '../hooks/useWebSocket';
 import type { ParkingLot, ParkingSlot, Alert, VehicleClass } from '../types';
 
@@ -157,7 +159,7 @@ export default function EntrancePanel() {
       {/* Unresolved fire alert strip */}
       {alerts.some(a => a.alert_type !== 'lot_full' && !a.is_resolved) && (
         <div style={s.alertStrip}>
-          ⚠ System alert active — contact attendant
+          <IconText text={"⚠ System alert active — contact attendant"} />
         </div>
       )}
 
@@ -173,12 +175,22 @@ export default function EntrancePanel() {
       {/* Giant available count */}
       <div style={s.countBlock}>
         <p style={s.countLabel}>WELCOME!</p>
-        <p style={s.countNumber}>{lot?.sensors_online === false ? '—' : (lot?.available_slots ?? '—')}</p>
+        {!lot ? (
+          <div role="status" aria-label="Loading" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, margin: '12px 0' }}>
+            <Delayed><div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
+              <Skeleton tone="dark" w={160} h={110} r={16} /><Skeleton tone="dark" w={260} h={18} />
+            </div></Delayed>
+          </div>
+        ) : (<>
+        {lot.sensors_online === false
+          ? <p style={{ ...s.countNumber, fontSize: 'clamp(56px, 18vw, 96px)' }} aria-label="Availability unknown">?</p>
+          : <p style={s.countNumber}>{lot.available_slots}</p>}
         <p style={s.countSub}>
-          {lot?.sensors_online === false
-            ? 'Live availability temporarily unavailable — please ask the attendant'
-            : `spaces available of ${lot?.total_capacity ?? '—'}`}
+          {lot.sensors_online === false
+            ? `Live availability unknown · ${lot.total_capacity} spaces in this lot — please ask the attendant`
+            : `spaces available of ${lot.total_capacity}`}
         </p>
+        </>)}
       </div>
 
       {/* Section-level breakdown */}
@@ -233,10 +245,10 @@ export default function EntrancePanel() {
 
 const s: Record<string, any> = {
   root: {
-    minHeight: '100vh', minWidth: '100vw',
+    minHeight: '100vh', width: '100%', overflowX: 'hidden',
     background: `linear-gradient(160deg, ${G.dark} 0%, #166534 60%, #15803d 100%)`,
     display: 'flex', flexDirection: 'column', alignItems: 'center',
-    justifyContent: 'center', padding: '32px 24px',
+    justifyContent: 'center', padding: '32px 16px 72px',
     fontFamily: "'Inter', system-ui, sans-serif",
     color: G.white, textAlign: 'center',
     userSelect: 'none',
@@ -257,7 +269,7 @@ const s: Record<string, any> = {
     color: '#86efac', textTransform: 'uppercase',
   },
   countNumber: {
-    margin: '0', fontSize: 140, fontWeight: 900, lineHeight: 1,
+    margin: '0', fontSize: 'clamp(88px, 30vw, 140px)', fontWeight: 900, lineHeight: 1,
     color: G.white, textShadow: '0 4px 30px rgba(0,0,0,0.3)',
   },
   countSub: {
