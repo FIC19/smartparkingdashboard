@@ -53,6 +53,16 @@ Vercel (React/Vite frontend) → Firebase Auth + Firestore (business data) + Rea
 ## Local network note (DNS)
 The Wi-Fi gateway's DNS (192.168.158.202, phone-hotspot/carrier) returns NXDOMAIN for `*.vercel.app` and the custom domain while public resolvers answer correctly. This PC's Wi-Fi adapter now uses Cloudflare 1.1.1.1/1.0.0.1 with DoH. Rollback (admin PowerShell): `Set-DnsClientServerAddress -InterfaceAlias 'Wi-Fi' -ResetServerAddresses`. Other users on the same carrier resolver may also fail to reach the site; long-term options are listed in the final report.
 
+## Final deployment (11 Dec 2026 — development frozen until 13 Dec)
+| Item | Value |
+|---|---|
+| Release commit | `3d1f7f6` (FIC19/smartparkingdashboard `main`) |
+| Production deployment | `dpl_8Sf8Y9kSxjp72cswB61FCKepjN6z` — READY, bundle `index-jJafQPvN.js` (identical to the verified build) |
+| Rollback | previous production `dpl_7t4rWoGsHmmoEp6RWV6hiDMC9cky` (`c91cc0b`); older `dpl_CpePRTfppDZjLhoYYQwKWSAAH7ZB` (`cb462ea`) |
+| Smoke test | site 200, deep link 200, new UI strings present; RTDB 401 / Firestore 403 for unauthenticated requests (reachable and locked) |
+| Verified before release | 75/75 rules tests, tsc, build, 0 lint errors (17 old warnings), all 5 roles at 320–1920 px with no horizontal page scroll |
+| Note | A later docs-only commit records these IDs; Vercel redeploys it with identical app code |
+
 ## ☐ Outstanding — resume 13 Dec 2026 (development frozen until then)
 1. **Owner:** add `iuiuparking.obitatech.com` to Firebase Auth → Settings → Authorized domains (if not yet done).
 2. **Owner:** log in on production with all 5 roles (real passwords entered by the owner).
